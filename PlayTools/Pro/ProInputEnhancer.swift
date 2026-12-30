@@ -33,6 +33,7 @@ final class ProInputEnhancer {
 
     func toggleTouchScrollMode() {
         config.scrollMode = (config.scrollMode == .touchEmulated) ? .nativeEnhanced : .touchEmulated
+        ProFloatingToolbar.shared.syncStates(touchScroll: config.scrollMode == .touchEmulated)
         let label = config.scrollMode == .touchEmulated ? "触控模拟滚轮: 开" : "原生增强滚轮: 开"
         Toast.showHint(title: label)
     }

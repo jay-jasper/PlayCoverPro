@@ -9,26 +9,44 @@ import UIKit
 final class ProFloatingToolbar: NSObject {
     static let shared = ProFloatingToolbar()
 
-    private var containerView: UIView?
+    private var containerView: UIVisualEffectView?
     private var panelStack: UIStackView?
     private var toggleButton: UIButton?
+    private var pinButton: UIButton?
+    private var scrollButton: UIButton?
+    private var macroButton: UIButton?
+
+    private var topConstraint: NSLayoutConstraint?
+    private var trailingConstraint: NSLayoutConstraint?
+
     private var isExpanded = false
     private var isEnabled = true
-    private var yRatio: CGFloat = 0.42
+    private var isPinned = false
+    private var isTouchScroll = false
+    private var isMacrosOn = true
+    private var yOffset: CGFloat = 140
 
-    func initialize(enabled: Bool) {
+    func initialize(enabled: Bool, initialTouchScroll: Bool = false, initialMacros: Bool = true) {
         self.isEnabled = enabled
+        self.isTouchScroll = initialTouchScroll
+        self.isMacrosOn = initialMacros
         guard enabled else { return }
 
-        NotificationCenter.default.addObserver(
-            forName: UIWindow.didBecomeKeyNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
+        let nc = NotificationCenter.default
+        nc.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] _ in
             self?.attachIfNeeded()
         }
+        nc.addObserver(forName: NSNotification.Name("NSWindowDidResizeNotification"), object: nil, queue: .main) { [weak self] _ in
+            self?.clampVerticalPosition()
+        }
+        nc.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                self?.attachIfNeeded()
+                self?.clampVerticalPosition()
+            }
+        }
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
             self?.attachIfNeeded()
         }
     }
@@ -45,40 +63,40 @@ final class ProFloatingToolbar: NSObject {
         }
     }
 
+    func syncStates(pinned: Bool? = nil, touchScroll: Bool? = nil, macros: Bool? = nil) {
+        if let pinned { isPinned = pinned }
+        if let touchScroll { isTouchScroll = touchScroll }
+        if let macros { isMacrosOn = macros }
+        updateButtonHighlights()
+    }
+
     private func attachIfNeeded() {
         guard isEnabled, let window = PlayScreen.shared.keyWindow else { return }
         if let existing = containerView, existing.superview === window {
             window.bringSubviewToFront(existing)
-            layoutContainer(in: window, animated: false)
+            clampVerticalPosition()
             return
         }
 
         containerView?.removeFromSuperview()
 
-        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterial))
-        blur.layer.cornerRadius = 16
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemUltraThinMaterialDark))
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        blur.layer.cornerRadius = 18
         blur.clipsToBounds = true
         blur.layer.borderWidth = 1.0
-        blur.layer.borderColor = UIColor.white.withAlphaComponent(0.32).cgColor
-        blur.backgroundColor = UIColor.black.withAlphaComponent(0.22)
+        blur.layer.borderColor = UIColor.white.withAlphaComponent(0.30).cgColor
+        blur.alpha = 0.68
 
-        let stack = UIStackView()
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 6
-        stack.translatesAutoresizingMaskIntoConstraints = false
+        let rootStack = UIStackView()
+        rootStack.axis = .vertical
+        rootStack.alignment = .center
+        rootStack.spacing = 6
+        rootStack.translatesAutoresizingMaskIntoConstraints = false
 
-        let handle = makeIconButton(symbol: "chevron.left", tint: .white, action: #selector(handleToggleTap))
+        let handle = makeIconButton(symbol: "chevron.left", action: #selector(handleToggleTap))
         self.toggleButton = handle
-        stack.addArrangedSubview(handle)
-
-        let actionItems: [(String, Selector)] = [
-            ("pin.fill", #selector(tapPin)),
-            ("aspectratio", #selector(tapAspect)),
-            ("computermouse.fill", #selector(tapScrollMode)),
-            ("folder.fill", #selector(tapSandbox)),
-            ("bolt.circle.fill", #selector(tapMacros))
-        ]
+        rootStack.addArrangedSubview(handle)
 
         let actionsStack = UIStackView()
         actionsStack.axis = .vertical
@@ -86,83 +104,105 @@ final class ProFloatingToolbar: NSObject {
         actionsStack.spacing = 6
         actionsStack.isHidden = true
 
-        for (symbol, sel) in actionItems {
-            actionsStack.addArrangedSubview(makeIconButton(symbol: symbol, tint: .white, action: sel))
+        let pinBtn = makeIconButton(symbol: "pin.fill", action: #selector(tapPin))
+        let aspectBtn = makeIconButton(symbol: "aspectratio", action: #selector(tapAspect))
+        let rotateBtn = makeIconButton(symbol: "rotate.right", action: #selector(tapRotate))
+        let scrollBtn = makeIconButton(symbol: "computermouse.fill", action: #selector(tapScrollMode))
+        let folderBtn = makeIconButton(symbol: "folder.fill", action: #selector(tapSandbox))
+        let macroBtn = makeIconButton(symbol: "bolt.circle.fill", action: #selector(tapMacros))
+
+        self.pinButton = pinBtn
+        self.scrollButton = scrollBtn
+        self.macroButton = macroBtn
+
+        for btn in [pinBtn, aspectBtn, rotateBtn, scrollBtn, folderBtn, macroBtn] {
+            actionsStack.addArrangedSubview(btn)
         }
         self.panelStack = actionsStack
-        stack.addArrangedSubview(actionsStack)
+        rootStack.addArrangedSubview(actionsStack)
 
-        blur.contentView.addSubview(stack)
+        blur.contentView.addSubview(rootStack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: blur.contentView.topAnchor, constant: 6),
-            stack.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor, constant: -6),
-            stack.leadingAnchor.constraint(equalTo: blur.contentView.leadingAnchor, constant: 5),
-            stack.trailingAnchor.constraint(equalTo: blur.contentView.trailingAnchor, constant: -5)
+            rootStack.topAnchor.constraint(equalTo: blur.contentView.topAnchor, constant: 6),
+            rootStack.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor, constant: -6),
+            rootStack.leadingAnchor.constraint(equalTo: blur.contentView.leadingAnchor, constant: 5),
+            rootStack.trailingAnchor.constraint(equalTo: blur.contentView.trailingAnchor, constant: -5)
         ])
 
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDrag(_:)))
+        pan.cancelsTouchesInView = true
         blur.addGestureRecognizer(pan)
 
         window.addSubview(blur)
+        // Pin magnetically to the trailing (right) edge so landscape rotation / resize NEVER strands it mid-screen!
+        let topC = blur.topAnchor.constraint(equalTo: window.topAnchor, constant: yOffset)
+        let trailingC = blur.trailingAnchor.constraint(equalTo: window.trailingAnchor, constant: -8)
+        NSLayoutConstraint.activate([topC, trailingC])
+
+        self.topConstraint = topC
+        self.trailingConstraint = trailingC
         self.containerView = blur
         self.isExpanded = false
-        layoutContainer(in: window, animated: false)
+        updateButtonHighlights()
+        clampVerticalPosition()
     }
 
-    private func makeIconButton(symbol: String, tint: UIColor, action: Selector) -> UIButton {
+    private func makeIconButton(symbol: String, action: Selector) -> UIButton {
         let btn = UIButton(type: .system)
         let cfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         btn.setImage(UIImage(systemName: symbol, withConfiguration: cfg), for: .normal)
-        btn.tintColor = tint
+        btn.tintColor = .white
         btn.backgroundColor = UIColor.white.withAlphaComponent(0.14)
         btn.layer.cornerRadius = 11
         btn.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            btn.widthAnchor.constraint(equalToConstant: 28),
-            btn.heightAnchor.constraint(equalToConstant: 28)
+            btn.widthAnchor.constraint(equalToConstant: 30),
+            btn.heightAnchor.constraint(equalToConstant: 30)
         ])
         btn.addTarget(self, action: action, for: .touchUpInside)
         return btn
     }
 
-    private func layoutContainer(in window: UIWindow, animated: Bool) {
-        guard let view = containerView else { return }
-        let width: CGFloat = 38
-        let height: CGFloat = isExpanded ? 214 : 40
-        let x = max(8, window.bounds.width - width - 6)
-        let y = max(44, min(window.bounds.height - height - 20, window.bounds.height * yRatio))
-        let target = CGRect(x: x, y: y, width: width, height: height)
+    private func updateButtonHighlights() {
+        pinButton?.backgroundColor = isPinned
+            ? UIColor.systemBlue.withAlphaComponent(0.75)
+            : UIColor.white.withAlphaComponent(0.14)
+        scrollButton?.backgroundColor = isTouchScroll
+            ? UIColor.systemGreen.withAlphaComponent(0.72)
+            : UIColor.white.withAlphaComponent(0.14)
+        macroButton?.backgroundColor = isMacrosOn
+            ? UIColor.systemPurple.withAlphaComponent(0.72)
+            : UIColor.white.withAlphaComponent(0.14)
+    }
 
-        if animated {
-            UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.82, initialSpringVelocity: 0.5) {
-                view.frame = target
-                view.alpha = self.isExpanded ? 0.96 : 0.62
-            }
-        } else {
-            view.frame = target
-            view.alpha = isExpanded ? 0.96 : 0.62
-        }
+    private func clampVerticalPosition() {
+        guard let window = PlayScreen.shared.keyWindow, let topC = topConstraint else { return }
+        let toolbarHeight: CGFloat = isExpanded ? 258 : 42
+        let maxTop = max(48, window.bounds.height - toolbarHeight - 24)
+        let clamped = max(48, min(maxTop, yOffset))
+        yOffset = clamped
+        topC.constant = clamped
+        window.bringSubviewToFront(containerView!)
     }
 
     @objc private func handleToggleTap() {
         isExpanded.toggle()
-        panelStack?.isHidden = !isExpanded
         let cfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
         toggleButton?.setImage(UIImage(systemName: isExpanded ? "chevron.right" : "chevron.left", withConfiguration: cfg), for: .normal)
-        if let window = PlayScreen.shared.keyWindow {
-            layoutContainer(in: window, animated: true)
+        UIView.animate(withDuration: 0.22, delay: 0, usingSpringWithDamping: 0.84, initialSpringVelocity: 0.4) {
+            self.panelStack?.isHidden = !self.isExpanded
+            self.containerView?.alpha = self.isExpanded ? 0.96 : 0.65
+            self.clampVerticalPosition()
+            self.containerView?.superview?.layoutIfNeeded()
         }
     }
 
     @objc private func handleDrag(_ gesture: UIPanGestureRecognizer) {
-        guard let window = PlayScreen.shared.keyWindow, let view = containerView else { return }
-        let translation = gesture.translation(in: window)
+        guard let window = PlayScreen.shared.keyWindow else { return }
+        let delta = gesture.translation(in: window)
         gesture.setTranslation(.zero, in: window)
-        let newY = max(44, min(window.bounds.height - view.frame.height - 20, view.frame.origin.y + translation.y))
-        view.frame.origin.y = newY
-        if window.bounds.height > 0 {
-            yRatio = newY / window.bounds.height
-        }
+        yOffset += delta.y
+        clampVerticalPosition()
     }
 
     @objc private func tapPin() {
@@ -171,6 +211,19 @@ final class ProFloatingToolbar: NSObject {
 
     @objc private func tapAspect() {
         ProWindowAndHotkey.shared.cycleWindowAspectPreset()
+    }
+
+    @objc private func tapRotate() {
+        RotateViewController.orientationTraverser = (RotateViewController.orientationTraverser + 1) % RotateViewController.orientationList.count
+        let cmd = UIKeyCommand(
+            title: "Rotate",
+            image: nil,
+            action: #selector(UIApplication.rotateView(_:)),
+            input: "",
+            modifierFlags: [],
+            propertyList: ["rotationIndex": RotateViewController.orientationTraverser]
+        )
+        UIApplication.shared.sendAction(#selector(UIApplication.rotateView(_:)), to: UIApplication.shared, from: cmd, for: nil)
     }
 
     @objc private func tapScrollMode() {

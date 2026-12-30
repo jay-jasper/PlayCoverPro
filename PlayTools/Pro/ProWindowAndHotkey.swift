@@ -17,9 +17,10 @@ final class ProWindowAndHotkey {
     }
 
     private let presets: [AspectPreset] = [
+        AspectPreset(name: "高清横屏 (16:9)", width: 1280, height: 720, freeResize: false),
+        AspectPreset(name: "高清大窗 (16:10)", width: 1440, height: 900, freeResize: false),
+        AspectPreset(name: "平板比例 (4:3)", width: 1024, height: 768, freeResize: false),
         AspectPreset(name: "手机竖屏 (9:19.5)", width: 430, height: 932, freeResize: false),
-        AspectPreset(name: "平板竖屏 (3:4)", width: 720, height: 960, freeResize: false),
-        AspectPreset(name: "横屏大窗 (16:10)", width: 1280, height: 800, freeResize: false),
         AspectPreset(name: "自由拉伸", width: 0, height: 0, freeResize: true)
     ]
 
@@ -109,6 +110,7 @@ final class ProWindowAndHotkey {
 
     func toggleAlwaysOnTop() {
         let isFloating = AKInterface.shared?.toggleFloatingWindow() ?? false
+        ProFloatingToolbar.shared.syncStates(pinned: isFloating)
         Toast.showHint(title: isFloating ? "窗口已置顶" : "已取消窗口置顶")
     }
 

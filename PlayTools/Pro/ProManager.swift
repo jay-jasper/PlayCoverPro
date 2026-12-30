@@ -25,7 +25,11 @@ public final class ProManager {
         ProWindowAndHotkey.shared.initialize(config: loaded)
         ProFileBridge.shared.initialize(config: loaded)
         ProMacroEngine.shared.initialize(bundleIdentifier: bundleID, enabled: loaded.macrosEnabled)
-        ProFloatingToolbar.shared.initialize(enabled: loaded.floatingToolbarEnabled)
+        ProFloatingToolbar.shared.initialize(
+            enabled: loaded.floatingToolbarEnabled,
+            initialTouchScroll: loaded.scrollMode == .touchEmulated,
+            initialMacros: loaded.macrosEnabled
+        )
     }
 }
 

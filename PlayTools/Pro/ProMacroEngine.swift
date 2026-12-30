@@ -113,6 +113,7 @@ final class ProMacroEngine {
         if !isEnabled {
             stopAllAutoClickers()
         }
+        ProFloatingToolbar.shared.syncStates(macros: isEnabled)
         Toast.showHint(title: isEnabled ? "日常快捷键宏: 开" : "日常快捷键宏: 关")
     }
 

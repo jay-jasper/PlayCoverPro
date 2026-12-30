@@ -327,16 +327,27 @@ class AKPlugin: NSObject, Plugin {
         }
         window.styleMask.insert(.resizable)
         if freeResize {
+            window.contentAspectRatio = NSSize(width: 0, height: 0)
             window.resizeIncrements = NSSize(width: 1, height: 1)
             return
         }
         guard width > 0, height > 0 else { return }
-        var frame = window.frame
-        let topY = frame.maxY
-        frame.size = NSSize(width: width, height: height)
-        frame.origin.y = topY - height
-        window.contentAspectRatio = NSSize(width: width, height: height)
-        window.setFrame(frame, display: true, animate: true)
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        // Scale down proportionally if preset exceeds screen visible bounds
+        let scale = min(1.0, min((visible.width - 40) / width, (visible.height - 40) / height))
+        let targetW = floor(width * scale)
+        let targetH = floor(height * scale)
+
+        let centerX = window.frame.midX
+        let centerY = window.frame.midY
+        var newX = centerX - targetW / 2
+        var newY = centerY - targetH / 2
+        newX = max(visible.minX + 10, min(visible.maxX - targetW - 10, newX))
+        newY = max(visible.minY + 10, min(visible.maxY - targetH - 10, newY))
+
+        // Do not permanently lock contentAspectRatio so rotation & free resizing never break
+        window.contentAspectRatio = NSSize(width: 0, height: 0)
+        window.setFrame(NSRect(x: newX, y: newY, width: targetW, height: targetH), display: true, animate: true)
     }
 
     func hideMainWindow() {
