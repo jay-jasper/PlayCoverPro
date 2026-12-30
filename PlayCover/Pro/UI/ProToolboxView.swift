@@ -6,12 +6,19 @@
 import AppKit
 import SwiftUI
 
+private enum ProToolboxTab: String, CaseIterable {
+    case clones = "多开隔离"
+    case presets = "预设与 Mac 交互"
+    case macros = "快捷键与连点宏"
+}
+
 struct ProToolboxView: View {
     @EnvironmentObject var apps: AppsVM
     @ObservedObject var cloneEngine = ProCloneEngine.shared
     @ObservedObject var presetEngine = ProPresetEngine.shared
 
     @State private var selectedAppID: String? = nil
+    @State private var activeTab: ProToolboxTab = .presets
     @State private var isCloning = false
     @State private var statusBanner: String?
     @State private var currentPreset = ProAppPreset(id: "temp", displayName: "默认")
@@ -31,230 +38,412 @@ struct ProToolboxView: View {
     }
 
     var body: some View {
-        HSplitView {
-            // Left: Installed Apps List (macOS 12 compatible)
-            List(selection: $selectedAppID) {
-                ForEach(apps.apps, id: \.info.bundleIdentifier) { app in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(app.name).font(.headline)
-                        Text(app.info.bundleIdentifier)
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                    }
-                    .tag(Optional(app.info.bundleIdentifier))
-                    .padding(.vertical, 2)
-                }
-            }
-            .frame(minWidth: 200, maxWidth: 260)
+        ProGlassCanvas {
+            HStack(spacing: 14) {
+                // Left: Frosted App Rail
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("已安装应用 (\(apps.apps.count))")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
 
-            // Right: Preset, Clones, Sandbox & Macros
-            if let app = selectedApp {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
-                        // Header
-                        HStack {
-                            VStack(alignment: .leading) {
-                                Text(app.name).font(.title2).bold()
+                    if apps.apps.isEmpty {
+                        VStack(spacing: 8) {
+                            Image(systemName: "app.dashed")
+                                .font(.title2)
+                                .foregroundColor(.secondary)
+                            Text("暂无应用")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 6) {
+                                ForEach(apps.apps, id: \.info.bundleIdentifier) { app in
+                                    let isSelected = (selectedApp?.info.bundleIdentifier == app.info.bundleIdentifier)
+                                    Button {
+                                        selectedAppID = app.info.bundleIdentifier
+                                        loadAppState(app)
+                                    } label: {
+                                        HStack(spacing: 10) {
+                                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                                                .resizable()
+                                                .frame(width: 34, height: 34)
+                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(app.name)
+                                                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                                    .lineLimit(1)
+                                                Text(app.info.bundleIdentifier)
+                                                    .font(.caption2)
+                                                    .foregroundColor(.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer()
+                                        }
+                                        .padding(8)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(isSelected ? Color.accentColor.opacity(0.22) : Color.clear)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(isSelected ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 0.9)
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+                }
+                .proGlassCard(cornerRadius: 18, padding: 12)
+                .frame(width: 235)
+
+                // Right: Glass Control Dashboard
+                if let app = selectedApp {
+                    VStack(spacing: 14) {
+                        // App Identity & Quick Actions Header
+                        HStack(spacing: 14) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                                .resizable()
+                                .frame(width: 52, height: 52)
+                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                                .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(app.name).font(.title3.weight(.bold))
                                 Text(app.info.bundleIdentifier).font(.caption).foregroundColor(.secondary)
                             }
                             Spacer()
+
+                            Button {
+                                Task { await app.launch() }
+                            } label: {
+                                Label("启动", systemImage: "play.fill")
+                            }
+                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+
                             Button {
                                 cloneEngine.openSandboxDocuments(for: app.info.bundleIdentifier)
                             } label: {
-                                Label("打开沙盒目录", systemImage: "folder")
+                                Label("沙盒目录", systemImage: "folder")
                             }
+                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
                             Button {
                                 cloneEngine.clearCacheKeepingLogin(for: app.info.bundleIdentifier)
                                 statusBanner = "已清理 \(app.name) 缓存（保留登录态）"
                             } label: {
-                                Label("清缓存保登录", systemImage: "sparkles")
+                                Label("清缓存", systemImage: "sparkles")
+                            }
+                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        }
+                        .proGlassCard(cornerRadius: 18, padding: 14)
+
+                        // Frosted Segmented Tabs
+                        HStack(spacing: 8) {
+                            ForEach(ProToolboxTab.allCases, id: \.self) { tab in
+                                Button {
+                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                                        activeTab = tab
+                                    }
+                                } label: {
+                                    Text(tab.rawValue)
+                                        .font(.subheadline.weight(activeTab == tab ? .semibold : .medium))
+                                        .frame(maxWidth: .infinity)
+                                        .padding(.vertical, 7)
+                                        .background(
+                                            Capsule(style: .continuous)
+                                                .fill(activeTab == tab ? Color.accentColor.opacity(0.25) : Color.clear)
+                                        )
+                                        .overlay(
+                                            Capsule(style: .continuous)
+                                                .strokeBorder(activeTab == tab ? Color.accentColor.opacity(0.5) : Color.clear, lineWidth: 0.8)
+                                        )
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
+                        .padding(4)
+                        .proGlassCard(cornerRadius: 16, padding: 4)
 
                         if let banner = statusBanner {
-                            Text(banner)
-                                .font(.caption)
-                                .foregroundColor(.accentColor)
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark.circle.fill").foregroundColor(.accentColor)
+                                Text(banner).font(.caption)
+                                Spacer()
+                            }
+                            .proGlassCard(cornerRadius: 12, padding: 9)
                         }
 
-                        Divider()
-
-                        // Section 1: Multi-Instance Clones
-                        GroupBox("多开与独立容器隔离") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Text("为当前应用创建完全隔离的独立副本（独立 BundleID、容器、Keychain 与图标角标）")
-                                        .font(.caption)
-                                        .foregroundColor(.secondary)
-                                    Spacer()
-                                    Button {
-                                        isCloning = true
-                                        Task {
-                                            defer { isCloning = false }
-                                            do {
-                                                let rec = try await cloneEngine.createClone(from: app)
-                                                statusBanner = "多开副本创建成功: \(rec.displayName)"
-                                            } catch {
-                                                statusBanner = "多开失败: \(error.localizedDescription)"
-                                            }
-                                        }
-                                    } label: {
-                                        Label(isCloning ? "正在克隆..." : "新建多开副本", systemImage: "plus.square.on.square")
-                                    }
-                                    .disabled(isCloning || app.info.bundleIdentifier.contains(".pcclone."))
-                                }
-
-                                let clones = cloneEngine.clones(forOriginal: app.info.bundleIdentifier)
-                                if clones.isEmpty {
-                                    Text("暂无多开副本").font(.caption).foregroundColor(.secondary)
-                                } else {
-                                    ForEach(clones) { rec in
-                                        HStack {
-                                            Text(rec.displayName).bold()
-                                            Text(rec.cloneBundleID).font(.caption2).foregroundColor(.secondary)
-                                            Spacer()
-                                            Button("沙盒") {
-                                                cloneEngine.openSandboxDocuments(for: rec.cloneBundleID)
-                                            }
-                                            Button("删除副本", role: .destructive) {
-                                                cloneEngine.deleteClone(rec, removeContainer: true)
-                                            }
-                                        }
-                                        .controlSize(.small)
-                                    }
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 14) {
+                                switch activeTab {
+                                case .clones:
+                                    clonesSection(for: app)
+                                case .presets:
+                                    presetsSection(for: app)
+                                case .macros:
+                                    macrosSection(for: app)
                                 }
                             }
-                            .padding(6)
-                        }
-
-                        // Section 2: Preset & Mac Interaction Controls
-                        GroupBox("国内 App 预设与 Mac 交互增强（PlayTools Pro）") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    Menu("一键套用分类模板") {
-                                        ForEach(ProAppCategory.allCases, id: \.self) { cat in
-                                            Button(cat.rawValue) {
-                                                if let tmpl = ProPresetEngine.builtInCategoryPresets[cat] {
-                                                    currentPreset = tmpl
-                                                    presetEngine.apply(preset: tmpl, to: app, markCustomized: false)
-                                                    statusBanner = "已套用 \(cat.rawValue) 模板"
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Spacer()
-                                    Button("保存并生效") {
-                                        presetEngine.apply(preset: currentPreset, to: app, markCustomized: true)
-                                        statusBanner = "已保存预设与 Mac 交互配置（重启该 App 生效）"
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                }
-
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text("滚轮模式").frame(width: 110, alignment: .leading)
-                                        Picker("", selection: $currentPreset.input.scrollMode) {
-                                            Text("原生增强").tag("nativeEnhanced")
-                                            Text("触控模拟滑动（解决滑不动）").tag("touchEmulated")
-                                        }
-                                        .labelsHidden()
-                                    }
-                                    HStack {
-                                        Text("滚轮速度 (\(String(format: "%.1fx", currentPreset.input.scrollSpeed)))")
-                                            .frame(width: 110, alignment: .leading)
-                                        Slider(value: $currentPreset.input.scrollSpeed, in: 0.5...3.5, step: 0.1)
-                                    }
-                                    HStack {
-                                        Text("鼠标右键行为").frame(width: 110, alignment: .leading)
-                                        Picker("", selection: $currentPreset.input.rightClickAction) {
-                                            Text("返回手势").tag("back")
-                                            Text("长按屏幕").tag("longPress")
-                                            Text("保留原生").tag("native")
-                                        }
-                                        .labelsHidden()
-                                    }
-                                }
-
-                                HStack(spacing: 18) {
-                                    Toggle("Esc 返回", isOn: $currentPreset.input.escToBack)
-                                    Toggle("双指捏合缩放", isOn: $currentPreset.input.pinchZoomEnabled)
-                                    Toggle("⌘W 隐藏窗口", isOn: $currentPreset.input.cmdWHidesWindow)
-                                    Toggle("修复 ⌘C/V 截图粘贴", isOn: $currentPreset.input.fixMacShortcuts)
-                                }
-                                HStack(spacing: 18) {
-                                    Toggle("文件拖拽互通", isOn: $currentPreset.input.fileBridgeEnabled)
-                                    Toggle("窗口置顶", isOn: $currentPreset.floatingWindow)
-                                    Toggle("安全模式（临时关闭 Pro Hook）", isOn: $currentPreset.input.safeMode)
-                                }
-                            }
-                            .padding(6)
-                        }
-
-                        // Section 3: Everyday Shortcut & Auto-Click Macros
-                        GroupBox("日常快捷键映射与连点宏（归一化坐标 0.0~1.0）") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                HStack {
-                                    TextField("名称", text: $newMacroName).frame(width: 100)
-                                    TextField("按键", text: $newMacroKey).frame(width: 44)
-                                    Picker("", selection: $newMacroType) {
-                                        Text("点击").tag("tap")
-                                        Text("滑动").tag("swipe")
-                                        Text("连点").tag("autoClick")
-                                    }
-                                    .frame(width: 78)
-                                    TextField("X", text: $newMacroX).frame(width: 48)
-                                    TextField("Y", text: $newMacroY).frame(width: 48)
-                                    if newMacroType == "swipe" {
-                                        Text("→")
-                                        TextField("X2", text: $newMacroEndX).frame(width: 48)
-                                        TextField("Y2", text: $newMacroEndY).frame(width: 48)
-                                    }
-                                    if newMacroType == "autoClick" {
-                                        TextField("ms", text: $newMacroInterval).frame(width: 56)
-                                    }
-                                    Button("添加") {
-                                        addMacro(for: app)
-                                    }
-                                }
-
-                                ForEach(macroProfile.actions) { act in
-                                    HStack {
-                                        Text("[\(act.key.uppercased())]")
-                                            .font(.system(.caption, design: .monospaced))
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Color.accentColor.opacity(0.2))
-                                            .cornerRadius(4)
-                                        Text("\(act.name) (\(act.type))")
-                                        Spacer()
-                                        Button(role: .destructive) {
-                                            macroProfile.actions.removeAll { $0.id == act.id }
-                                            presetEngine.saveMacroProfile(macroProfile)
-                                        } label: {
-                                            Image(systemName: "trash")
-                                        }
-                                        .buttonStyle(.borderless)
-                                    }
-                                }
-                            }
-                            .padding(6)
+                            .padding(.bottom, 20)
                         }
                     }
-                    .padding(16)
-                }
-                .onChange(of: selectedAppID) { _ in loadAppState(app) }
-                .onAppear { loadAppState(app) }
-            } else {
-                Text("请先安装至少一个 iOS 应用")
-                    .foregroundColor(.secondary)
+                    .onAppear { loadAppState(app) }
+                } else {
+                    VStack(spacing: 12) {
+                        Image(systemName: "slider.horizontal.3")
+                            .font(.system(size: 36))
+                            .foregroundColor(.secondary)
+                        Text("安装应用后即可在此配置多开、国内预设与 Mac 交互增强")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                    .proGlassCard(cornerRadius: 20, padding: 28)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+            .padding(16)
         }
         .onAppear {
             if selectedAppID == nil, let first = apps.apps.first {
                 selectedAppID = first.info.bundleIdentifier
             }
+        }
+    }
+
+    // MARK: - Tab 1: Multi-Instance Clones
+    @ViewBuilder
+    private func clonesSection(for app: PlayApp) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("独立容器多开克隆")
+                    .font(.headline)
+                Text("自动改写 BundleID、隔离 App Group 与 Keychain，叠加编号角标，与原版同时运行互不挤号。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            }
+            Spacer()
+            Button {
+                isCloning = true
+                Task {
+                    defer { isCloning = false }
+                    do {
+                        let rec = try await cloneEngine.createClone(from: app)
+                        statusBanner = "多开副本创建成功: \(rec.displayName)"
+                    } catch {
+                        statusBanner = "多开失败: \(error.localizedDescription)"
+                    }
+                }
+            } label: {
+                Label(isCloning ? "正在克隆..." : "新建多开副本", systemImage: "plus.square.on.square")
+            }
+            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            .disabled(isCloning || app.info.bundleIdentifier.contains(".pcclone."))
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+
+        let clones = cloneEngine.clones(forOriginal: app.info.bundleIdentifier)
+        if clones.isEmpty {
+            Text("当前应用暂无多开副本，点击上方「新建多开副本」即可一键生成。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .proGlassCard(cornerRadius: 14, padding: 14)
+        } else {
+            ForEach(clones) { rec in
+                HStack(spacing: 12) {
+                    ProGlassPill(text: "#\(rec.cloneIndex)", color: .blue)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(rec.displayName).font(.subheadline.weight(.semibold))
+                        Text(rec.cloneBundleID).font(.caption2).foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("沙盒目录") {
+                        cloneEngine.openSandboxDocuments(for: rec.cloneBundleID)
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Button("删除副本") {
+                        cloneEngine.deleteClone(rec, removeContainer: true)
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
+                }
+                .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
+            }
+        }
+    }
+
+    // MARK: - Tab 2: Presets & Mac Controls
+    @ViewBuilder
+    private func presetsSection(for app: PlayApp) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("快速套用国内 App 分类模板").font(.headline)
+                Spacer()
+                Button("保存并生效") {
+                    presetEngine.apply(preset: currentPreset, to: app, markCustomized: true)
+                    statusBanner = "已保存预设与 Mac 交互配置（重启该 App 生效）"
+                }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            }
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], spacing: 8) {
+                ForEach(ProAppCategory.allCases, id: \.self) { cat in
+                    Button {
+                        if let tmpl = ProPresetEngine.builtInCategoryPresets[cat] {
+                            currentPreset = tmpl
+                            presetEngine.apply(preset: tmpl, to: app, markCustomized: false)
+                            statusBanner = "已套用「\(cat.rawValue)」模板"
+                        }
+                    } label: {
+                        Text(cat.rawValue)
+                            .font(.caption.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(currentPreset.category == cat ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.06))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .strokeBorder(currentPreset.category == cat ? Color.accentColor.opacity(0.5) : Color.white.opacity(0.15), lineWidth: 0.8)
+                            )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text("鼠标、触控板与窗口增强").font(.headline)
+
+            HStack {
+                Text("滚轮模式").frame(width: 110, alignment: .leading).font(.subheadline)
+                Picker("", selection: $currentPreset.input.scrollMode) {
+                    Text("原生增强").tag("nativeEnhanced")
+                    Text("触控模拟滑动（解决滑不动）").tag("touchEmulated")
+                }
+                .labelsHidden()
+            }
+
+            HStack {
+                Text("滚轮速度 \(String(format: "%.1fx", currentPreset.input.scrollSpeed))")
+                    .frame(width: 110, alignment: .leading)
+                    .font(.subheadline)
+                Slider(value: $currentPreset.input.scrollSpeed, in: 0.5...3.5, step: 0.1)
+            }
+
+            HStack {
+                Text("鼠标右键行为").frame(width: 110, alignment: .leading).font(.subheadline)
+                Picker("", selection: $currentPreset.input.rightClickAction) {
+                    Text("左滑返回").tag("back")
+                    Text("长按屏幕").tag("longPress")
+                    Text("保留原生").tag("native")
+                }
+                .labelsHidden()
+            }
+
+            Divider()
+
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 10)], alignment: .leading, spacing: 10) {
+                Toggle("Esc 返回", isOn: $currentPreset.input.escToBack)
+                Toggle("双指捏合缩放", isOn: $currentPreset.input.pinchZoomEnabled)
+                Toggle("⌘W 隐藏窗口", isOn: $currentPreset.input.cmdWHidesWindow)
+                Toggle("修复 ⌘C/V 截图直贴", isOn: $currentPreset.input.fixMacShortcuts)
+                Toggle("拖拽文件/图片互通", isOn: $currentPreset.input.fileBridgeEnabled)
+                Toggle("默认窗口置顶", isOn: $currentPreset.floatingWindow)
+                Toggle("安全模式（关闭 Pro Hook）", isOn: $currentPreset.input.safeMode)
+            }
+            .font(.caption)
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+    }
+
+    // MARK: - Tab 3: Everyday Macros & Shortcut Cheat Sheet
+    @ViewBuilder
+    private func macrosSection(for app: PlayApp) -> some View {
+        // Built-in Mac Shortcuts Cheat Sheet
+        VStack(alignment: .leading, spacing: 8) {
+            Text("内置系统级快捷键").font(.headline)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: 8)], spacing: 8) {
+                shortcutBadge("⌘⇧P", "切换窗口置顶")
+                shortcutBadge("⌘⇧R", "切换竖屏/平板/横屏")
+                shortcutBadge("⌘⇧O", "打开沙盒目录")
+                shortcutBadge("⌥Space", "全局老板键隐藏")
+                shortcutBadge("⌘W", "隐藏而不退出")
+                shortcutBadge("⌘+滚轮", "双指缩放手势")
+            }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text("自定义日常按键与连点宏（归一化坐标 0.0~1.0）").font(.headline)
+
+            HStack(spacing: 8) {
+                TextField("动作名称", text: $newMacroName).textFieldStyle(.roundedBorder).frame(width: 110)
+                TextField("键", text: $newMacroKey).textFieldStyle(.roundedBorder).frame(width: 44)
+                Picker("", selection: $newMacroType) {
+                    Text("点击").tag("tap")
+                    Text("滑动").tag("swipe")
+                    Text("连点").tag("autoClick")
+                }
+                .frame(width: 78)
+                TextField("X", text: $newMacroX).textFieldStyle(.roundedBorder).frame(width: 48)
+                TextField("Y", text: $newMacroY).textFieldStyle(.roundedBorder).frame(width: 48)
+                if newMacroType == "swipe" {
+                    Text("→")
+                    TextField("X2", text: $newMacroEndX).textFieldStyle(.roundedBorder).frame(width: 48)
+                    TextField("Y2", text: $newMacroEndY).textFieldStyle(.roundedBorder).frame(width: 48)
+                }
+                if newMacroType == "autoClick" {
+                    TextField("ms", text: $newMacroInterval).textFieldStyle(.roundedBorder).frame(width: 56)
+                }
+                Button("添加") { addMacro(for: app) }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            }
+
+            if macroProfile.actions.isEmpty {
+                Text("暂无自定义宏。例如可将 J/K 绑定为上下滑动刷视频，或添加定时连点。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(macroProfile.actions) { act in
+                    HStack {
+                        ProGlassPill(text: act.key.uppercased(), color: .indigo)
+                        Text(act.name).font(.subheadline.weight(.medium))
+                        ProGlassPill(text: act.type, color: .teal)
+                        Spacer()
+                        Button {
+                            macroProfile.actions.removeAll { $0.id == act.id }
+                            presetEngine.saveMacroProfile(macroProfile)
+                        } label: {
+                            Image(systemName: "trash")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
+                    }
+                    .proGlassCard(cornerRadius: 12, padding: 10)
+                }
+            }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+    }
+
+    private func shortcutBadge(_ key: String, _ desc: String) -> some View {
+        HStack(spacing: 8) {
+            Text(key)
+                .font(.system(.caption, design: .monospaced).weight(.bold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.accentColor.opacity(0.2)))
+            Text(desc)
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
+            Spacer()
         }
     }
 

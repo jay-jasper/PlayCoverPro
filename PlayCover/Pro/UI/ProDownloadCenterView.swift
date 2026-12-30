@@ -9,35 +9,86 @@ import SwiftUI
 struct ProDownloadCenterView: View {
     @ObservedObject var engine = ProDownloadEngine.shared
 
+    private var activeCount: Int {
+        engine.tasks.filter { $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting }.count
+    }
+
+    private var totalSpeed: Int64 {
+        Int64(engine.tasks.filter { $0.status == .downloading }.reduce(0) { $0 + $1.speedBytesPerSec })
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Text("下载中心（多线程分片 / 断点续传）")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    NSWorkspace.shared.open(ProPaths.downloadsDir)
-                } label: {
-                    Label("打开下载目录", systemImage: "folder")
-                }
-            }
-            .padding(12)
+        ProGlassCanvas {
+            VStack(spacing: 14) {
+                // Header Glass Card
+                HStack(spacing: 12) {
+                    ProGlassHeader(
+                        icon: "arrow.down.circle.fill",
+                        title: "高速下载中心",
+                        subtitle: "HTTP Range 多分片断点续传 · 自动解包校验",
+                        gradient: [
+                            Color(red: 0.10, green: 0.72, blue: 0.92),
+                            Color(red: 0.28, green: 0.46, blue: 0.98)
+                        ]
+                    )
+                    Spacer()
 
-            Divider()
+                    if activeCount > 0 {
+                        ProGlassPill(
+                            text: "\(ByteCountFormatter.string(fromByteCount: totalSpeed, countStyle: .file))/s",
+                            color: .cyan,
+                            icon: "speedometer"
+                        )
+                    }
 
-            if engine.tasks.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 38))
-                        .foregroundColor(.secondary)
-                    Text("当前无下载任务")
-                        .foregroundColor(.secondary)
+                    Button {
+                        engine.tasks.removeAll { $0.status == .completed }
+                    } label: {
+                        Label("清理已完成", systemImage: "sparkles")
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Button {
+                        NSWorkspace.shared.open(ProPaths.downloadsDir)
+                    } label: {
+                        Label("打开目录", systemImage: "folder")
+                    }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                List {
-                    ForEach(engine.tasks) { task in
-                        ProDownloadRow(task: task)
+                .proGlassCard(cornerRadius: 18, padding: 16)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+
+                if engine.tasks.isEmpty {
+                    VStack(spacing: 14) {
+                        ZStack {
+                            Circle()
+                                .fill(Color.cyan.opacity(0.14))
+                                .frame(width: 72, height: 72)
+                            Image(systemName: "arrow.down.doc.fill")
+                                .font(.system(size: 30))
+                                .foregroundColor(.cyan)
+                        }
+                        Text("下载队列空闲")
+                            .font(.title3.weight(.semibold))
+                        Text("在「多源聚合商店」或「更新中心」点击安装后，所有直链分片与网页嗅探任务都会在这里实时展示。")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .multilineTextAlignment(.center)
+                            .frame(maxWidth: 400)
+                    }
+                    .proGlassCard(cornerRadius: 20, padding: 28)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(24)
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: 12) {
+                            ForEach(engine.tasks) { task in
+                                ProDownloadRow(task: task)
+                            }
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 24)
                     }
                 }
             }
@@ -52,27 +103,30 @@ private struct ProDownloadRow: View {
     @ObservedObject var task: ProDownloadTaskItem
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("\(task.appItem.name) v\(task.appItem.version)")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Circle()
+                    .fill(statusColor)
+                    .frame(width: 9, height: 9)
+                    .shadow(color: statusColor.opacity(0.7), radius: 4)
+
+                Text("\(task.appItem.name)")
                     .font(.headline)
+                ProGlassPill(text: "v\(task.appItem.version)", color: .blue)
+                ProGlassPill(text: task.appItem.sourceName, color: .secondary)
+
                 Spacer()
-                Text(statusLabel)
-                    .font(.caption)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 2)
-                    .background(statusColor.opacity(0.18))
-                    .foregroundColor(statusColor)
-                    .cornerRadius(6)
+                ProGlassPill(text: statusLabel, color: statusColor)
             }
 
-            if task.status == .downloading || task.status == .paused {
-                ProgressView(value: task.progress)
+            if task.status == .downloading || task.status == .paused || task.status == .extracting {
+                ProGlassProgressBar(progress: task.status == .extracting ? 1.0 : task.progress)
                 HStack {
                     Text("\(formatBytes(task.completedBytes)) / \(formatBytes(task.totalBytes))")
                     Spacer()
                     if task.status == .downloading {
-                        Text("\(formatBytes(Int64(task.speedBytesPerSec)))/s")
+                        Text("\(formatBytes(Int64(task.speedBytesPerSec)))/s · \(Int(task.progress * 100))%")
+                            .fontWeight(.medium)
                     }
                 }
                 .font(.caption)
@@ -80,27 +134,30 @@ private struct ProDownloadRow: View {
             }
 
             if let err = task.errorMessage {
-                Text(err).font(.caption).foregroundColor(.red)
+                Text(err)
+                    .font(.caption)
+                    .foregroundColor(.red)
             }
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer()
                 if task.status == .downloading {
                     Button("暂停") { ProDownloadEngine.shared.pause(task) }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                 } else if task.status == .paused || task.status == .failed {
                     Button("继续/重试") { ProDownloadEngine.shared.resume(task) }
+                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 } else if task.status == .completed, let ipa = task.localIPAPath {
                     Button("再次安装") {
                         Installer.install(ipaUrl: ipa, export: false) { _ in }
                     }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
                 Button("移除") { ProDownloadEngine.shared.remove(task) }
-                    .foregroundColor(.red)
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
-        .padding(.vertical, 6)
+        .proGlassCard(cornerRadius: 16, padding: 14, interactive: true)
     }
 
     private var statusLabel: String {
@@ -119,7 +176,7 @@ private struct ProDownloadRow: View {
         switch task.status {
         case .completed: return .green
         case .failed: return .red
-        case .downloading, .extracting: return .accentColor
+        case .downloading, .extracting: return .cyan
         case .sniffing: return .purple
         default: return .orange
         }

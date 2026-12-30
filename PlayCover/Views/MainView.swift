@@ -184,7 +184,7 @@ struct MainView: View {
                 .background(SplitViewAccessor(sideCollapsed: $collapsed))
             }
             .onAppear {
-                self.selectedView = URLObserved.type == .source ? 2 : 1
+                self.selectedView = URLObserved.type == .source ? 2 : 101
                 ProMenuBarController.shared.start()
             }
             .toastOverlay {

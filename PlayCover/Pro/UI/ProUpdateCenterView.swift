@@ -11,93 +11,155 @@ struct ProUpdateCenterView: View {
     @State private var syncClones = true
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("应用更新中心（保留沙盒数据升级）")
-                        .font(.headline)
-                    if let checked = updateCenter.lastCheckedAt {
-                        Text("上次检查: \(checked.formatted(date: .omitted, time: .standard))")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
-                Spacer()
-                Toggle("同步升级多开副本", isOn: $syncClones)
-                    .toggleStyle(.checkbox)
-                Button {
-                    Task { await updateCenter.checkForUpdates() }
-                } label: {
-                    Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
-                }
-                .disabled(updateCenter.isChecking)
-            }
-            .padding(12)
-
-            if let msg = updateCenter.statusMessage {
-                HStack {
-                    Image(systemName: "info.circle").foregroundColor(.accentColor)
-                    Text(msg).font(.caption)
+        ProGlassCanvas {
+            VStack(spacing: 14) {
+                // Header Glass Card
+                HStack(spacing: 12) {
+                    ProGlassHeader(
+                        icon: "arrow.triangle.2.circlepath.circle.fill",
+                        title: "应用更新中心",
+                        subtitle: subtitleText,
+                        gradient: [
+                            Color(red: 0.14, green: 0.78, blue: 0.56),
+                            Color(red: 0.14, green: 0.56, blue: 0.96)
+                        ]
+                    )
                     Spacer()
+
+                    Toggle("同步升级多开副本", isOn: $syncClones)
+                        .toggleStyle(.checkbox)
+                        .font(.caption)
+
+                    if !updateCenter.availableUpdates.isEmpty {
+                        Button("全部升级") {
+                            for item in updateCenter.availableUpdates {
+                                updateCenter.startUpdate(item, syncClones: syncClones)
+                            }
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    }
+
+                    Button {
+                        Task { await updateCenter.checkForUpdates() }
+                    } label: {
+                        Label(updateCenter.isChecking ? "检查中..." : "检查更新", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    .disabled(updateCenter.isChecking)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 6)
-            }
+                .proGlassCard(cornerRadius: 18, padding: 16)
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
 
-            Divider()
+                if let msg = updateCenter.statusMessage {
+                    HStack(spacing: 8) {
+                        Image(systemName: "checkmark.seal.fill").foregroundColor(.green)
+                        Text(msg).font(.caption)
+                        Spacer()
+                    }
+                    .proGlassCard(cornerRadius: 12, padding: 10)
+                    .padding(.horizontal, 16)
+                }
 
-            List {
-                Section("可更新应用 (\(updateCenter.availableUpdates.count))") {
-                    if updateCenter.availableUpdates.isEmpty {
-                        Text("所有已安装应用均已是最新，或尚未订阅对应包源。")
-                            .foregroundColor(.secondary)
-                            .padding(.vertical, 8)
-                    } else {
-                        ForEach(updateCenter.availableUpdates) { item in
-                            HStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("可更新应用 (\(updateCenter.availableUpdates.count))")
+                            .font(.headline)
+                            .padding(.horizontal, 18)
+
+                        if updateCenter.availableUpdates.isEmpty {
+                            HStack(spacing: 14) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color.green.opacity(0.16))
+                                        .frame(width: 48, height: 48)
+                                    Image(systemName: "checkmark.shield.fill")
+                                        .font(.title2)
+                                        .foregroundColor(.green)
+                                }
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(item.appName).font(.headline)
-                                    Text("v\(item.installedVersion) → v\(item.availableItem.version) · 来源: \(item.availableItem.sourceName)")
+                                    Text("所有已安装应用均已是最新状态")
+                                        .font(.subheadline.weight(.semibold))
+                                    Text("覆盖升级时会自动备份旧版 .app 并完整保留沙盒 Data 目录，支持一键回滚。")
                                         .font(.caption)
                                         .foregroundColor(.secondary)
-                                    if item.linkedCloneCount > 0 {
-                                        Text("关联 \(item.linkedCloneCount) 个多开副本")
-                                            .font(.caption2)
-                                            .foregroundColor(.accentColor)
+                                }
+                                Spacer()
+                            }
+                            .proGlassCard(cornerRadius: 16, padding: 16)
+                            .padding(.horizontal, 16)
+                        } else {
+                            LazyVStack(spacing: 12) {
+                                ForEach(updateCenter.availableUpdates) { item in
+                                    HStack(spacing: 14) {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(item.appName).font(.headline)
+                                            HStack(spacing: 6) {
+                                                ProGlassPill(text: "v\(item.installedVersion)", color: .secondary)
+                                                Image(systemName: "arrow.right")
+                                                    .font(.caption2)
+                                                    .foregroundColor(.secondary)
+                                                ProGlassPill(text: "v\(item.availableItem.version)", color: .green)
+                                                ProGlassPill(text: item.availableItem.sourceName, color: .blue)
+                                                if item.linkedCloneCount > 0 {
+                                                    ProGlassPill(text: "含 \(item.linkedCloneCount) 个多开", color: .purple)
+                                                }
+                                            }
+                                        }
+                                        Spacer()
+                                        Button("保留数据升级") {
+                                            updateCenter.startUpdate(item, syncClones: syncClones)
+                                        }
+                                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                                     }
+                                    .proGlassCard(cornerRadius: 16, padding: 14, interactive: true)
                                 }
-                                Spacer()
-                                Button("一键升级") {
-                                    updateCenter.startUpdate(item, syncClones: syncClones)
-                                }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
                             }
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, 16)
                         }
-                    }
-                }
 
-                let rollbackCandidates = apps.apps.filter { updateCenter.hasBackup(for: $0.info.bundleIdentifier) }
-                if !rollbackCandidates.isEmpty {
-                    Section("升级回滚快照 (\(rollbackCandidates.count))") {
-                        ForEach(rollbackCandidates, id: \.info.bundleIdentifier) { app in
-                            HStack {
-                                Text("\(app.name) (\(app.info.bundleIdentifier))")
-                                Spacer()
-                                Button("回滚上一版本") {
-                                    _ = updateCenter.rollback(bundleID: app.info.bundleIdentifier)
+                        let rollbackCandidates = apps.apps.filter { updateCenter.hasBackup(for: $0.info.bundleIdentifier) }
+                        if !rollbackCandidates.isEmpty {
+                            Text("升级回滚快照 (\(rollbackCandidates.count))")
+                                .font(.headline)
+                                .padding(.horizontal, 18)
+                                .padding(.top, 6)
+
+                            LazyVStack(spacing: 10) {
+                                ForEach(rollbackCandidates, id: \.info.bundleIdentifier) { app in
+                                    HStack {
+                                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                                            .resizable()
+                                            .frame(width: 34, height: 34)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(app.name).font(.subheadline.weight(.semibold))
+                                            Text(app.info.bundleIdentifier).font(.caption2).foregroundColor(.secondary)
+                                        }
+                                        Spacer()
+                                        Button("回滚上一版本") {
+                                            _ = updateCenter.rollback(bundleID: app.info.bundleIdentifier)
+                                        }
+                                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                                    }
+                                    .proGlassCard(cornerRadius: 14, padding: 12)
                                 }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             }
+                            .padding(.horizontal, 16)
                         }
                     }
+                    .padding(.bottom, 24)
                 }
             }
         }
         .onAppear {
             Task { await updateCenter.checkForUpdates() }
         }
+    }
+
+    private var subtitleText: String {
+        if let checked = updateCenter.lastCheckedAt {
+            return "保留沙盒数据覆盖升级 · 上次检查 \(checked.formatted(date: .omitted, time: .standard))"
+        }
+        return "保留沙盒数据覆盖升级 · 支持多开同步与失败回滚"
     }
 }
