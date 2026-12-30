@@ -74,7 +74,7 @@ class AKPlugin: NSObject, Plugin {
         win.styleMask.insert([.resizable])
         win.minSize = NSSize(width: 360, height: 360)
         win.maxSize = NSSize(width: 10000, height: 10000)
-        win.contentAspectRatio = NSSize(width: 0, height: 0)
+        win.resizeIncrements = NSSize(width: 1, height: 1)
         win.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
         win.isMovable = true
         win.isMovableByWindowBackground = true
@@ -408,7 +408,6 @@ class AKPlugin: NSObject, Plugin {
 
         window.styleMask.insert(.resizable)
         if freeResize {
-            window.contentAspectRatio = NSSize(width: 0, height: 0)
             window.resizeIncrements = NSSize(width: 1, height: 1)
             return
         }
@@ -426,8 +425,8 @@ class AKPlugin: NSObject, Plugin {
         newX = max(visible.minX + 10, min(visible.maxX - targetW - 10, newX))
         newY = max(visible.minY + 10, min(visible.maxY - targetH - 10, newY))
 
-        // Do not permanently lock contentAspectRatio so rotation & free resizing never break
-        window.contentAspectRatio = NSSize(width: 0, height: 0)
+        // Setting resizeIncrements to (1, 1) cleanly clears any prior contentAspectRatio without NaN
+        window.resizeIncrements = NSSize(width: 1, height: 1)
         window.setFrame(NSRect(x: newX, y: newY, width: targetW, height: targetH), display: true, animate: true)
         saveWindowFrame(window)
     }
