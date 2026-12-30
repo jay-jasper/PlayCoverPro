@@ -1,0 +1,449 @@
+//
+//  ProSourceEngine.swift
+//  PlayCover
+//
+
+import Foundation
+import JavaScriptCore
+import SwiftSoup
+
+// MARK: - App Store Metadata Enricher (iTunes Search/Lookup API)
+public struct ProITunesMetadata: Codable, Sendable {
+    public let bundleId: String
+    public let trackName: String
+    public let artworkUrl512: String?
+    public let artworkUrl100: String?
+    public let primaryGenreName: String?
+    public let version: String?
+    public let releaseNotes: String?
+    public let cachedAt: Date
+}
+
+actor ProAppStoreMetadataEnricher {
+    static let shared = ProAppStoreMetadataEnricher()
+
+    private var cache: [String: ProITunesMetadata] = [:]
+    private let ttl: TimeInterval = 24 * 3600
+
+    init() {
+        if let data = try? Data(contentsOf: ProPaths.metadataCacheURL),
+           let decoded = try? JSONDecoder().decode([String: ProITunesMetadata].self, from: data) {
+            cache = decoded
+        }
+    }
+
+    func lookup(bundleID: String, region: String = "cn") async -> ProITunesMetadata? {
+        let key = "\(region):\(bundleID)"
+        if let existing = cache[key], Date().timeIntervalSince(existing.cachedAt) < ttl {
+            return existing
+        }
+        guard let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(encoded)&country=\(region)") else {
+            return nil
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            if let meta = parseITunesResponse(data: data).first {
+                cache[key] = meta
+                persistCache()
+                return meta
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
+    func searchAppStore(term: String, region: String = "cn", limit: Int = 20) async -> [ProITunesMetadata] {
+        guard let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://itunes.apple.com/search?term=\(encoded)&country=\(region)&entity=software&limit=\(limit)") else {
+            return []
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: url)
+            let items = parseITunesResponse(data: data)
+            for item in items {
+                cache["\(region):\(item.bundleId)"] = item
+            }
+            persistCache()
+            return items
+        } catch {
+            return []
+        }
+    }
+
+    private func parseITunesResponse(data: Data) -> [ProITunesMetadata] {
+        struct Wrapper: Decodable {
+            struct Entry: Decodable {
+                let bundleId: String?
+                let trackName: String?
+                let artworkUrl512: String?
+                let artworkUrl100: String?
+                let primaryGenreName: String?
+                let version: String?
+                let releaseNotes: String?
+            }
+            let results: [Entry]
+        }
+        guard let wrapper = try? JSONDecoder().decode(Wrapper.self, from: data) else { return [] }
+        let now = Date()
+        return wrapper.results.compactMap { entry in
+            guard let bid = entry.bundleId, let name = entry.trackName else { return nil }
+            return ProITunesMetadata(
+                bundleId: bid,
+                trackName: name,
+                artworkUrl512: entry.artworkUrl512,
+                artworkUrl100: entry.artworkUrl100,
+                primaryGenreName: entry.primaryGenreName,
+                version: entry.version,
+                releaseNotes: entry.releaseNotes,
+                cachedAt: now
+            )
+        }
+    }
+
+    private func persistCache() {
+        if let data = try? JSONEncoder().encode(cache) {
+            try? data.write(to: ProPaths.metadataCacheURL, options: .atomic)
+        }
+    }
+}
+
+// MARK: - JSON Repo Provider (PlayCover + AltStore format)
+struct ProJSONRepoProvider: ProSourceProvider {
+    let id: String
+    let displayName: String
+    let repoURL: URL
+
+    func fetchCatalog() async throws -> [ProStoreAppItem] {
+        var req = URLRequest(url: repoURL)
+        req.timeoutInterval = 10
+        let (data, _) = try await URLSession.shared.data(for: req)
+        return try Self.parseJSON(data: data, sourceID: id, sourceName: displayName)
+    }
+
+    func search(query: String) async throws -> [ProStoreAppItem] {
+        let all = try await fetchCatalog()
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !q.isEmpty else { return all }
+        return all.filter {
+            $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q)
+        }
+    }
+
+    static func parseJSON(data: Data, sourceID: String, sourceName: String) throws -> [ProStoreAppItem] {
+        guard let obj = try JSONSerialization.jsonObject(with: data) as? Any else {
+            return []
+        }
+
+        // Format 1: PlayCover native array of objects [{ bundleID, name, version, link, itunesLookup }]
+        if let arr = obj as? [[String: Any]] {
+            return arr.compactMap { dict in
+                parseEntry(dict, sourceID: sourceID, sourceName: sourceName)
+            }
+        }
+
+        // Format 2: AltStore / SideStore / PlayCover wrapped { name, apps: [...] }
+        if let root = obj as? [String: Any], let apps = root["apps"] as? [[String: Any]] {
+            let resolvedName = (root["name"] as? String) ?? sourceName
+            return apps.compactMap { dict in
+                parseEntry(dict, sourceID: sourceID, sourceName: resolvedName)
+            }
+        }
+
+        return []
+    }
+
+    private static func parseEntry(_ dict: [String: Any], sourceID: String, sourceName: String) -> ProStoreAppItem? {
+        let bundleID = (dict["bundleID"] as? String) ?? (dict["bundleIdentifier"] as? String) ?? ""
+        let name = (dict["name"] as? String) ?? bundleID
+        guard !bundleID.isEmpty || !name.isEmpty else { return nil }
+
+        let versions = dict["versions"] as? [[String: Any]]
+        let latestVersionDict = versions?.first
+        let version = (dict["version"] as? String) ?? (latestVersionDict?["version"] as? String) ?? "1.0.0"
+        let build = (dict["buildVersion"] as? String) ?? (latestVersionDict?["buildVersion"] as? String)
+        let linkStr = (dict["link"] as? String)
+            ?? (dict["downloadURL"] as? String)
+            ?? (latestVersionDict?["downloadURL"] as? String)
+            ?? ""
+        guard let url = URL(string: linkStr) else { return nil }
+
+        let iconStr = (dict["iconURL"] as? String) ?? (dict["icon"] as? String)
+        let size = (dict["size"] as? Int64) ?? (latestVersionDict?["size"] as? Int64)
+        let notes = (dict["versionDescription"] as? String)
+            ?? (dict["localizedDescription"] as? String)
+            ?? (latestVersionDict?["localizedDescription"] as? String)
+
+        let isLikelyDirect = url.pathExtension.lowercased() == "ipa" || url.pathExtension.lowercased() == "zip"
+        let spec: ProDownloadSpec = isLikelyDirect
+            ? .direct(url: url, headers: [:])
+            : .webPage(url: url, hint: nil)
+
+        return ProStoreAppItem(
+            bundleID: bundleID.isEmpty ? "unknown.\(name.hashValue)" : bundleID,
+            name: name,
+            version: version,
+            buildNumber: build,
+            iconURL: iconStr.flatMap(URL.init(string:)),
+            downloadSpec: spec,
+            sizeBytes: size,
+            sourceID: sourceID,
+            sourceName: sourceName,
+            category: dict["category"] as? String,
+            releaseNotes: notes
+        )
+    }
+}
+
+// MARK: - Rule-Based HTML / JS Provider (External Hot-Reloadable Rules)
+struct ProRuleBasedProvider: ProSourceProvider {
+    let rule: ProSourceRule
+    var id: String { rule.id }
+    var displayName: String { rule.name }
+
+    func fetchCatalog() async throws -> [ProStoreAppItem] {
+        guard let url = URL(string: rule.listURL) else { return [] }
+        return try await fetchAndParse(url: url)
+    }
+
+    func search(query: String) async throws -> [ProStoreAppItem] {
+        if let tmpl = rule.searchURLTemplate,
+           let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+           let url = URL(string: tmpl.replacingOccurrences(of: "{{query}}", with: encoded)) {
+            return try await fetchAndParse(url: url)
+        }
+        let all = try await fetchCatalog()
+        let q = query.lowercased()
+        return q.isEmpty ? all : all.filter { $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q) }
+    }
+
+    private func fetchAndParse(url: URL) async throws -> [ProStoreAppItem] {
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 10
+        req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
+        let (data, _) = try await URLSession.shared.data(for: req)
+        guard let html = String(data: data, encoding: .utf8) else { return [] }
+
+        let doc = try SwiftSoup.parse(html, url.absoluteString)
+        let elements = try doc.select(rule.itemSelector)
+        var results: [ProStoreAppItem] = []
+
+        for el in elements.array() {
+            let rawName = (try? el.select(rule.nameSelector).first()?.text())?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !rawName.isEmpty else { continue }
+
+            let rawLink = (try? el.select(rule.linkSelector).first()?.attr("abs:href")) ?? ""
+            let finalLink = applyJS(rule.jsPostProcess, input: rawLink) ?? rawLink
+            guard let linkURL = URL(string: finalLink) else { continue }
+
+            let version = rule.versionSelector.flatMap { try? el.select($0).first()?.text() } ?? "1.0.0"
+            let bid = rule.bundleIDSelector.flatMap { try? el.select($0).first()?.text() }
+                ?? "rule.\(rule.id).\(rawName.lowercased().filter { $0.isLetter || $0.isNumber })"
+            let iconStr = rule.iconSelector.flatMap { try? el.select($0).first()?.attr("abs:src") }
+
+            let spec: ProDownloadSpec = rule.isDirectDownload
+                ? .direct(url: linkURL, headers: ["Referer": url.absoluteString])
+                : .webPage(url: linkURL, hint: rule.name)
+
+            results.append(ProStoreAppItem(
+                bundleID: bid,
+                name: rawName,
+                version: version,
+                iconURL: iconStr.flatMap(URL.init(string:)),
+                downloadSpec: spec,
+                sourceID: rule.id,
+                sourceName: rule.name
+            ))
+        }
+        return results
+    }
+
+    private func applyJS(_ script: String?, input: String) -> String? {
+        guard let script, !script.isEmpty, let ctx = JSContext() else { return nil }
+        ctx.setObject(input, forKeyedSubscript: "input" as NSString)
+        let val = ctx.evaluateScript(script)
+        return val?.isString == true ? val?.toString() : nil
+    }
+}
+
+// MARK: - Main Multi-Source Aggregator Engine
+@MainActor
+final class ProSourceEngine: ObservableObject {
+    static let shared = ProSourceEngine()
+
+    @Published var customRepos: [ProCustomRepo] = []
+    @Published var rules: [ProSourceRule] = []
+    @Published var aggregatedApps: [ProAggregatedApp] = []
+    @Published var appStoreSearchResults: [ProITunesMetadata] = []
+    @Published var isLoading = false
+    @Published var offlineSources: [String: String] = [:]
+    @Published var selectedRegion: String = "cn"
+
+    private init() {
+        loadCustomRepos()
+        reloadRulesFromDisk()
+    }
+
+    func loadCustomRepos() {
+        if let data = try? Data(contentsOf: ProPaths.customReposURL),
+           let decoded = try? JSONDecoder().decode([ProCustomRepo].self, from: data) {
+            customRepos = decoded
+        }
+    }
+
+    func saveCustomRepos() {
+        if let data = try? JSONEncoder().encode(customRepos) {
+            try? data.write(to: ProPaths.customReposURL, options: .atomic)
+        }
+    }
+
+    func addCustomRepo(name: String, url: String) {
+        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !customRepos.contains(where: { $0.url == trimmed }) else { return }
+        customRepos.append(ProCustomRepo(name: name.isEmpty ? trimmed : name, url: trimmed))
+        saveCustomRepos()
+        Task { await refreshAllSources() }
+    }
+
+    func removeCustomRepo(id: String) {
+        customRepos.removeAll { $0.id == id }
+        saveCustomRepos()
+    }
+
+    func reloadRulesFromDisk() {
+        let fm = FileManager.default
+        let files = (try? fm.contentsOfDirectory(at: ProPaths.sourceRulesDir, includingPropertiesForKeys: nil)) ?? []
+        var loaded: [ProSourceRule] = []
+        for file in files where file.pathExtension.lowercased() == "json" {
+            if let data = try? Data(contentsOf: file),
+               let rule = try? JSONDecoder().decode(ProSourceRule.self, from: data) {
+                loaded.append(rule)
+            }
+        }
+        rules = loaded
+    }
+
+    func saveRule(_ rule: ProSourceRule) {
+        let url = ProPaths.sourceRulesDir.appendingPathComponent("\(rule.id).json")
+        if let data = try? JSONEncoder().encode(rule) {
+            try? data.write(to: url, options: .atomic)
+        }
+        reloadRulesFromDisk()
+    }
+
+    private func buildProviders() -> [any ProSourceProvider] {
+        var providers: [any ProSourceProvider] = []
+
+        // 1. Include existing PlayCover native StoreVM enabled sources
+        for src in StoreVM.shared.sourcesList where src.isEnabled {
+            if let url = URL(string: src.source) {
+                providers.append(ProJSONRepoProvider(id: src.id.uuidString, displayName: url.host ?? src.source, repoURL: url))
+            }
+        }
+
+        // 2. Include Pro custom JSON repos
+        for repo in customRepos where repo.enabled {
+            if let url = URL(string: repo.url) {
+                providers.append(ProJSONRepoProvider(id: repo.id, displayName: repo.name, repoURL: url))
+            }
+        }
+
+        // 3. Include external hot-reloadable HTML/JS rules
+        for rule in rules where rule.enabled {
+            providers.append(ProRuleBasedProvider(rule: rule))
+        }
+
+        return providers
+    }
+
+    func refreshAllSources() async {
+        isLoading = true
+        offlineSources.removeAll()
+        let providers = buildProviders()
+
+        var collected: [ProStoreAppItem] = []
+        var errors: [String: String] = [:]
+
+        await withTaskGroup(of: (String, Result<[ProStoreAppItem], Error>).self) { group in
+            for provider in providers {
+                group.addTask {
+                    do {
+                        let items = try await provider.fetchCatalog()
+                        return (provider.displayName, .success(items))
+                    } catch {
+                        return (provider.displayName, .failure(error))
+                    }
+                }
+            }
+            for await (name, result) in group {
+                switch result {
+                case .success(let items):
+                    collected.append(contentsOf: items)
+                case .failure(let err):
+                    errors[name] = err.localizedDescription
+                }
+            }
+        }
+
+        offlineSources = errors
+        aggregatedApps = Self.aggregate(items: collected)
+        isLoading = false
+
+        // Trigger background metadata enrichment for top items missing icons
+        await enrichMissingMetadata()
+    }
+
+    func searchAppStoreCatalog(query: String) async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            appStoreSearchResults = []
+            return
+        }
+        appStoreSearchResults = await ProAppStoreMetadataEnricher.shared.searchAppStore(
+            term: trimmed,
+            region: selectedRegion
+        )
+    }
+
+    private func enrichMissingMetadata() async {
+        let region = selectedRegion
+        for idx in aggregatedApps.indices.prefix(30) {
+            if aggregatedApps[idx].iconURL != nil && aggregatedApps[idx].category != nil {
+                continue
+            }
+            let bid = aggregatedApps[idx].bundleID
+            guard !bid.hasPrefix("rule."), !bid.hasPrefix("unknown.") else { continue }
+            if let meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region) {
+                if aggregatedApps[idx].iconURL == nil, let icon = meta.artworkUrl512 ?? meta.artworkUrl100 {
+                    aggregatedApps[idx].iconURL = URL(string: icon)
+                }
+                if aggregatedApps[idx].category == nil {
+                    aggregatedApps[idx].category = meta.primaryGenreName
+                }
+                if aggregatedApps[idx].releaseNotes == nil {
+                    aggregatedApps[idx].releaseNotes = meta.releaseNotes
+                }
+            }
+        }
+    }
+
+    nonisolated static func aggregate(items: [ProStoreAppItem]) -> [ProAggregatedApp] {
+        let grouped = Dictionary(grouping: items, by: { $0.bundleID })
+        return grouped.compactMap { bundleID, variants in
+            let sorted = variants.sorted {
+                ProSemVer.isVersion($0.version, newerThan: $1.version, candidateBuild: $0.buildNumber, currentBuild: $1.buildNumber)
+            }
+            guard let best = sorted.first else { return nil }
+            return ProAggregatedApp(
+                bundleID: bundleID,
+                name: best.name,
+                iconURL: sorted.compactMap(\.iconURL).first,
+                category: sorted.compactMap(\.category).first,
+                latestVersion: best.version,
+                releaseNotes: sorted.compactMap(\.releaseNotes).first,
+                variants: sorted
+            )
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+}

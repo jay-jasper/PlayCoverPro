@@ -120,6 +120,9 @@ class Installer {
                     let installedApp = PlayApp(appUrl: finalURL)
 
                     installedApp.sign()
+                    await MainActor.run {
+                        ProPresetEngine.shared.applyPresetIfNeeded(for: installedApp, isUpgrade: false)
+                    }
                 }
 
                 try ipa.removeQuarantine(finalURL)

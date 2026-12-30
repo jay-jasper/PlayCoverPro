@@ -27,6 +27,8 @@ struct MainView: View {
     @State private var selectedTextColor: Color = Color.black
 
     @ObservedObject private var URLObserved = URLObservable.shared
+    @ObservedObject private var proUpdates = ProUpdateCenter.shared
+    @ObservedObject private var proDownloads = ProDownloadEngine.shared
 
     var body: some View {
         GeometryReader { viewGeom in
@@ -73,6 +75,60 @@ struct MainView: View {
                                         .font(.caption)
                                         .padding(.leading)
                                 }
+                            }
+                        }
+
+                        Section("PlayCover Pro") {
+                            NavigationLink(tag: 101, selection: $selectedView) {
+                                ProStoreView()
+                            } label: {
+                                Label("多源聚合商店", systemImage: "bag.fill")
+                            }
+
+                            NavigationLink(tag: 102, selection: $selectedView) {
+                                ProDownloadCenterView()
+                            } label: {
+                                HStack {
+                                    Label("下载中心", systemImage: "arrow.down.circle.fill")
+                                    let activeCount = proDownloads.tasks.filter {
+                                        $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting
+                                    }.count
+                                    if activeCount > 0 {
+                                        Spacer()
+                                        Text("\(activeCount)")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.accentColor.opacity(0.2))
+                                            .cornerRadius(8)
+                                    }
+                                }
+                            }
+
+                            NavigationLink(tag: 103, selection: $selectedView) {
+                                ProUpdateCenterView()
+                                    .environmentObject(apps)
+                            } label: {
+                                HStack {
+                                    Label("更新中心", systemImage: "arrow.triangle.2.circlepath")
+                                    if !proUpdates.availableUpdates.isEmpty {
+                                        Spacer()
+                                        Text("\(proUpdates.availableUpdates.count)")
+                                            .font(.caption2)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1)
+                                            .background(Color.red.opacity(0.85))
+                                            .foregroundColor(.white)
+                                            .cornerRadius(8)
+                                    }
+                                }
+                            }
+
+                            NavigationLink(tag: 104, selection: $selectedView) {
+                                ProToolboxView()
+                                    .environmentObject(apps)
+                            } label: {
+                                Label("多开与交互增强", systemImage: "slider.horizontal.3")
                             }
                         }
                     }
@@ -129,6 +185,7 @@ struct MainView: View {
             }
             .onAppear {
                 self.selectedView = URLObserved.type == .source ? 2 : 1
+                ProMenuBarController.shared.start()
             }
             .toastOverlay {
                 HStack {

@@ -95,6 +95,19 @@
 		B68FD80D2ACB642100683778 /* PlayAppExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = B68FD80C2ACB642100683778 /* PlayAppExtensions.swift */; };
 		B6AB53C929232B4F00039B2E /* KeyCodeNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6AB53C829232B4F00039B2E /* KeyCodeNames.swift */; };
 		B6ABDA2A2971EEF700A46E80 /* ProgressVM.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6ABDA292971EEF700A46E80 /* ProgressVM.swift */; };
+		877DA6879B576E0BC4DE52EB /* ProCloneEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98281224FF76713808FCD77F /* ProCloneEngine.swift */; };
+		53154BC20145F9F9514EB008 /* ProDownloadEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */; };
+		C1D7E894A5F8AD6F24D46A0F /* ProWebDownloadSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */; };
+		C0F052D339E81A60178B382E /* ProMenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */; };
+		DBC3715E00C8A52EBEC2644A /* ProPresetEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */; };
+		97235AA1AEC91E6D7B87B539 /* ProPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30EA68C20C91D33E3BA627A3 /* ProPaths.swift */; };
+		8AA0B607C0B56BB08B1B0B76 /* ProSourceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A37CEE7566C8CC13CEBE9F /* ProSourceEngine.swift */; };
+		2E535EDF2567B30F51ED3E98 /* ProSourceModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = FEDD31F54FAD5F1BAA4B4AE3 /* ProSourceModels.swift */; };
+		3AE4B84623F31B557544E682 /* ProDownloadCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F496E91D94914AE1EBF873DF /* ProDownloadCenterView.swift */; };
+		BD27DC67908A9995BF228438 /* ProStoreView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C970BF91E537F4E24528A8 /* ProStoreView.swift */; };
+		5F592958B9554D71FB788F23 /* ProToolboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60910C58D4C7AEB23079BE91 /* ProToolboxView.swift */; };
+		B5B2CEEC2830FFD14C50AE3D /* ProUpdateCenterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCBF8348D9B765AB268DB497 /* ProUpdateCenterView.swift */; };
+		6356F8980AE7528F4D6FC712 /* ProUpdateCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -207,6 +220,19 @@
 		B68FD80C2ACB642100683778 /* PlayAppExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayAppExtensions.swift; sourceTree = "<group>"; };
 		B6AB53C829232B4F00039B2E /* KeyCodeNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyCodeNames.swift; sourceTree = "<group>"; };
 		B6ABDA292971EEF700A46E80 /* ProgressVM.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProgressVM.swift; sourceTree = "<group>"; };
+		98281224FF76713808FCD77F /* ProCloneEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProCloneEngine.swift"; path = "Cloning/ProCloneEngine.swift"; sourceTree = "<group>"; };
+		916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProDownloadEngine.swift"; path = "Downloads/ProDownloadEngine.swift"; sourceTree = "<group>"; };
+		2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProWebDownloadSniffer.swift"; path = "Downloads/ProWebDownloadSniffer.swift"; sourceTree = "<group>"; };
+		D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProMenuBarController.swift"; path = "MenuBar/ProMenuBarController.swift"; sourceTree = "<group>"; };
+		1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProPresetEngine.swift"; path = "Presets/ProPresetEngine.swift"; sourceTree = "<group>"; };
+		30EA68C20C91D33E3BA627A3 /* ProPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProPaths.swift"; path = "ProPaths.swift"; sourceTree = "<group>"; };
+		C8A37CEE7566C8CC13CEBE9F /* ProSourceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProSourceEngine.swift"; path = "Sources/ProSourceEngine.swift"; sourceTree = "<group>"; };
+		FEDD31F54FAD5F1BAA4B4AE3 /* ProSourceModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProSourceModels.swift"; path = "Sources/ProSourceModels.swift"; sourceTree = "<group>"; };
+		F496E91D94914AE1EBF873DF /* ProDownloadCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProDownloadCenterView.swift"; path = "UI/ProDownloadCenterView.swift"; sourceTree = "<group>"; };
+		54C970BF91E537F4E24528A8 /* ProStoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProStoreView.swift"; path = "UI/ProStoreView.swift"; sourceTree = "<group>"; };
+		60910C58D4C7AEB23079BE91 /* ProToolboxView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProToolboxView.swift"; path = "UI/ProToolboxView.swift"; sourceTree = "<group>"; };
+		DCBF8348D9B765AB268DB497 /* ProUpdateCenterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProUpdateCenterView.swift"; path = "UI/ProUpdateCenterView.swift"; sourceTree = "<group>"; };
+		995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProUpdateCenter.swift"; path = "Updates/ProUpdateCenter.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -409,6 +435,7 @@
 		8783CFF926B8C52D00171041 /* PlayCover */ = {
 			isa = PBXGroup;
 			children = (
+				84D07C045952B999FE75608D /* Pro */,
 				AA719640287A085200623C15 /* Rules */,
 				AA970FD228793A310099A5D0 /* PlayCoverRelease.entitlements */,
 				53D9DAF226C1849D0071959E /* PlayCoverError.swift */,
@@ -444,6 +471,26 @@
 				AA719647287A0E2500623C15 /* default.yaml */,
 			);
 			path = Rules;
+			sourceTree = "<group>";
+		};
+		84D07C045952B999FE75608D /* Pro */ = {
+			isa = PBXGroup;
+			children = (
+				995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */,
+				DCBF8348D9B765AB268DB497 /* ProUpdateCenterView.swift */,
+				60910C58D4C7AEB23079BE91 /* ProToolboxView.swift */,
+				54C970BF91E537F4E24528A8 /* ProStoreView.swift */,
+				F496E91D94914AE1EBF873DF /* ProDownloadCenterView.swift */,
+				FEDD31F54FAD5F1BAA4B4AE3 /* ProSourceModels.swift */,
+				C8A37CEE7566C8CC13CEBE9F /* ProSourceEngine.swift */,
+				30EA68C20C91D33E3BA627A3 /* ProPaths.swift */,
+				1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */,
+				D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */,
+				2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */,
+				916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */,
+				98281224FF76713808FCD77F /* ProCloneEngine.swift */,
+			);
+			path = Pro;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -594,7 +641,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/zsh;
-			shellScript = "set -euo pipefail\n\nif [ -x /usr/local/bin/carthage ]; then\n    carthage=/usr/local/bin/carthage\nelif [ -x /opt/homebrew/bin/carthage ]; then\n    carthage=/opt/homebrew/bin/carthage\nelif [ -x /opt/local/bin/carthage ]; then\n    carthage=/opt/local/bin/carthage\nelse\n    echo \"Cannot find carthage\"\n    exit 1\nfi\n\necho \"Copying PlayTools\"\n$carthage copy-frameworks\n\necho \"Handling AKInterface files\"\nmkdir -p \"${SCRIPT_OUTPUT_FILE_0}/PlugIns\"\nrm -rf   \"${SCRIPT_OUTPUT_FILE_0}/PlugIns/AKInterface.bundle\"\ncp -R    \"${SCRIPT_INPUT_FILE_0}/PlugIns/AKInterface.bundle\" \"${SCRIPT_OUTPUT_FILE_0}/PlugIns/AKInterface.bundle\"\n\necho \"Converting to maccatalyst\"\nvtool \\\n  -set-build-version maccatalyst 11.0 14.0 \\\n  -replace -output \\\n  \"${SCRIPT_OUTPUT_FILE_0}/PlayTools\" \\\n  \"${SCRIPT_OUTPUT_FILE_0}/PlayTools\" || true\n\necho \"Converting component bundles to maccatalyst\"\nfor bundle in \"${SCRIPT_OUTPUT_FILE_0}\"/PlugIns/*.bundle; do\n  [ -d \"$bundle\" ] || continue\n  name=\"$(basename \"$bundle\" .bundle)\"\n  if [ \"$name\" = \"AKInterface\" ]; then\n    continue\n  fi\n  exe=\"$bundle/$name\"\n  if [ -f \"$exe\" ]; then\n    vtool -set-build-version maccatalyst 11.0 14.0 -replace -output \"$exe\" \"$exe\" || true\n  fi\ndone\n\necho \"Rebundling shadow framework to deep framework structure\"\nFRAME=\"${SCRIPT_OUTPUT_FILE_0}\"\nNAME=\"PlayTools\"\n\nif [ -d \"$FRAME\" ] && [ ! -d \"$FRAME/Versions\" ]; then\n  echo \"Rebundling $NAME as macOS deep framework…\"\n\n  PARENT=\"$(dirname \"$FRAME\")\"\n  BASENAME=\"$(basename \"$FRAME\")\"\n  TMP=\"$PARENT/.${BASENAME}.rebundle\"\n\n  rm -rf \"$TMP\"\n  mkdir -p \"$TMP/Versions/A/Resources\" \"$TMP/Versions/A/Modules\" \"$TMP/Versions/A/PlugIns\"\n\n  echo \"moving shallow content to tmp A\"\n  [ -f \"$FRAME/$NAME\" ]      && cp -p \"$FRAME/$NAME\"      \"$TMP/Versions/A/$NAME\"\n  [ -d \"$FRAME/Headers\" ]    && cp -Rp \"$FRAME/Headers\"   \"$TMP/Versions/A/Headers\"\n  [ -d \"$FRAME/Modules\" ]    && cp -Rp \"$FRAME/Modules\"   \"$TMP/Versions/A/Modules\"\n  [ -f \"$FRAME/Info.plist\" ] && cp -p \"$FRAME/Info.plist\" \"$TMP/Versions/A/Resources/Info.plist\"\n\n  if [ -d \"$FRAME/Resources\" ]; then\n    ditto \"$FRAME/Resources\" \"$TMP/Versions/A/Resources\"\n  fi\n\n  for lproj in \"$FRAME\"/*.lproj; do\n    cp -Rp \"$lproj\" \"$TMP/Versions/A/Resources\"\n  done\n\n  if [ -d \"$FRAME/PlugIns\" ]; then\n    ditto \"$FRAME/PlugIns\" \"$TMP/Versions/A/PlugIns\"\n  fi\n\n  echo \"symlinking playtools\"\n  ln -s A \"$TMP/Versions/Current\"\n  ln -s Versions/Current/Resources \"$TMP/Resources\"\n  [ -d \"$TMP/Versions/A/Headers\" ] && ln -s Versions/Current/Headers \"$TMP/Headers\"\n  [ -d \"$TMP/Versions/A/Modules\" ] && ln -s Versions/Current/Modules \"$TMP/Modules\"\n  ln -s Versions/Current/$NAME \"$TMP/$NAME\"\n  [ -d \"$TMP/Versions/A/PlugIns\" ] && ln -s Versions/Current/PlugIns \"$TMP/PlugIns\"\n\n  rm -rf \"$FRAME\"\n  mv \"$TMP\" \"$FRAME\"\n\n  echo \"Rebundle done.\"\nfi\n";
+			shellScript = "set -euo pipefail\n\necho \"Copying PlayTools\"\nmkdir -p \"$(dirname \"${SCRIPT_OUTPUT_FILE_0}\")\"\nrm -rf \"${SCRIPT_OUTPUT_FILE_0}\"\ncp -R \"${SCRIPT_INPUT_FILE_0}\" \"${SCRIPT_OUTPUT_FILE_0}\"\n\necho \"Handling AKInterface files\"\nmkdir -p \"${SCRIPT_OUTPUT_FILE_0}/PlugIns\"\nrm -rf   \"${SCRIPT_OUTPUT_FILE_0}/PlugIns/AKInterface.bundle\"\ncp -R    \"${SCRIPT_INPUT_FILE_0}/PlugIns/AKInterface.bundle\" \"${SCRIPT_OUTPUT_FILE_0}/PlugIns/AKInterface.bundle\"\n\necho \"Converting to maccatalyst\"\nvtool \\\n  -set-build-version maccatalyst 11.0 14.0 \\\n  -replace -output \\\n  \"${SCRIPT_OUTPUT_FILE_0}/PlayTools\" \\\n  \"${SCRIPT_OUTPUT_FILE_0}/PlayTools\" || true\n\necho \"Converting component bundles to maccatalyst\"\nfor bundle in \"${SCRIPT_OUTPUT_FILE_0}\"/PlugIns/*.bundle; do\n  [ -d \"$bundle\" ] || continue\n  name=\"$(basename \"$bundle\" .bundle)\"\n  if [ \"$name\" = \"AKInterface\" ]; then\n    continue\n  fi\n  exe=\"$bundle/$name\"\n  if [ -f \"$exe\" ]; then\n    vtool -set-build-version maccatalyst 11.0 14.0 -replace -output \"$exe\" \"$exe\" || true\n  fi\ndone\n\necho \"Rebundling shadow framework to deep framework structure\"\nFRAME=\"${SCRIPT_OUTPUT_FILE_0}\"\nNAME=\"PlayTools\"\n\nif [ -d \"$FRAME\" ] && [ ! -d \"$FRAME/Versions\" ]; then\n  echo \"Rebundling $NAME as macOS deep framework…\"\n\n  PARENT=\"$(dirname \"$FRAME\")\"\n  BASENAME=\"$(basename \"$FRAME\")\"\n  TMP=\"$PARENT/.${BASENAME}.rebundle\"\n\n  rm -rf \"$TMP\"\n  mkdir -p \"$TMP/Versions/A/Resources\" \"$TMP/Versions/A/Modules\" \"$TMP/Versions/A/PlugIns\"\n\n  echo \"moving shallow content to tmp A\"\n  [ -f \"$FRAME/$NAME\" ]      && cp -p \"$FRAME/$NAME\"      \"$TMP/Versions/A/$NAME\"\n  [ -d \"$FRAME/Headers\" ]    && cp -Rp \"$FRAME/Headers\"   \"$TMP/Versions/A/Headers\"\n  [ -d \"$FRAME/Modules\" ]    && cp -Rp \"$FRAME/Modules\"   \"$TMP/Versions/A/Modules\"\n  [ -f \"$FRAME/Info.plist\" ] && cp -p \"$FRAME/Info.plist\" \"$TMP/Versions/A/Resources/Info.plist\"\n\n  if [ -d \"$FRAME/Resources\" ]; then\n    ditto \"$FRAME/Resources\" \"$TMP/Versions/A/Resources\"\n  fi\n\n  for lproj in \"$FRAME\"/*.lproj; do\n    cp -Rp \"$lproj\" \"$TMP/Versions/A/Resources\"\n  done\n\n  if [ -d \"$FRAME/PlugIns\" ]; then\n    ditto \"$FRAME/PlugIns\" \"$TMP/Versions/A/PlugIns\"\n  fi\n\n  echo \"symlinking playtools\"\n  ln -s A \"$TMP/Versions/Current\"\n  ln -s Versions/Current/Resources \"$TMP/Resources\"\n  [ -d \"$TMP/Versions/A/Headers\" ] && ln -s Versions/Current/Headers \"$TMP/Headers\"\n  [ -d \"$TMP/Versions/A/Modules\" ] && ln -s Versions/Current/Modules \"$TMP/Modules\"\n  ln -s Versions/Current/$NAME \"$TMP/$NAME\"\n  [ -d \"$TMP/Versions/A/PlugIns\" ] && ln -s Versions/Current/PlugIns \"$TMP/PlugIns\"\n\n  rm -rf \"$FRAME\"\n  mv \"$TMP\" \"$FRAME\"\n\n  echo \"Rebundle done.\"\nfi\n";
 		};
 		AAC28F222899A05B005057FB /* Codesign sparkle */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -613,7 +660,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\nset -euo pipefail\n\nIDENTITY=${EXPANDED_CODE_SIGN_IDENTITY_NAME};\n# Apple Development: XIN LI (33X85HBRP6)\necho Signing identity $IDENTITY;\n\ncodesign --verbose --force --deep --sign \"$IDENTITY\" ${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/PlayTools.framework/PlugIns/AKInterface.bundle;\ncodesign --verbose --force --deep --sign \"$IDENTITY\" ${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/PlayTools.framework;\n\n# sign sparkle\n# I still dont know if we need sparkle\nLOCATION=\"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/Sparkle.framework\";\necho Sparkle Signing location $LOCATION;\ncodesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/Autoupdate\";\ncodesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/Updater.app\";\ncodesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/XPCServices/Downloader.xpc\";\ncodesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/XPCServices/Installer.xpc\";\ncodesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION\";\n";
+			shellScript = "# Type a script or drag a script file from your workspace to insert its path.\nset -euo pipefail\n\nIDENTITY=\"${EXPANDED_CODE_SIGN_IDENTITY_NAME:-}\"\nif [ -z \"$IDENTITY\" ] || [ \"$IDENTITY\" = \"Sign to Run Locally\" ]; then\n  IDENTITY=\"-\"\nfi\necho \"Signing identity $IDENTITY\"\n\ncodesign --verbose --force --deep --sign \"$IDENTITY\" \"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/PlayTools.framework/PlugIns/AKInterface.bundle\"\ncodesign --verbose --force --deep --sign \"$IDENTITY\" \"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/PlayTools.framework\"\n\nLOCATION=\"${BUILT_PRODUCTS_DIR}/${FRAMEWORKS_FOLDER_PATH}/Sparkle.framework\"\nif [ -d \"$LOCATION\" ]; then\n  echo \"Sparkle Signing location $LOCATION\"\n  codesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/Autoupdate\" || true\n  codesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/Updater.app\" || true\n  codesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/XPCServices/Downloader.xpc\" || true\n  codesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION/Versions/B/XPCServices/Installer.xpc\" || true\n  codesign -f -o runtime -s \"$IDENTITY\" \"$LOCATION\" || true\nfi\n";
 		};
 		AAE8809C287ACA4900FBB23C /* Carthage Bootstrap */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -641,6 +688,19 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				6356F8980AE7528F4D6FC712 /* ProUpdateCenter.swift in Sources */,
+				B5B2CEEC2830FFD14C50AE3D /* ProUpdateCenterView.swift in Sources */,
+				5F592958B9554D71FB788F23 /* ProToolboxView.swift in Sources */,
+				BD27DC67908A9995BF228438 /* ProStoreView.swift in Sources */,
+				3AE4B84623F31B557544E682 /* ProDownloadCenterView.swift in Sources */,
+				2E535EDF2567B30F51ED3E98 /* ProSourceModels.swift in Sources */,
+				8AA0B607C0B56BB08B1B0B76 /* ProSourceEngine.swift in Sources */,
+				97235AA1AEC91E6D7B87B539 /* ProPaths.swift in Sources */,
+				DBC3715E00C8A52EBEC2644A /* ProPresetEngine.swift in Sources */,
+				C0F052D339E81A60178B382E /* ProMenuBarController.swift in Sources */,
+				C1D7E894A5F8AD6F24D46A0F /* ProWebDownloadSniffer.swift in Sources */,
+				53154BC20145F9F9514EB008 /* ProDownloadEngine.swift in Sources */,
+				877DA6879B576E0BC4DE52EB /* ProCloneEngine.swift in Sources */,
 				6E66B0D3289F5A010099B907 /* StoreAppView.swift in Sources */,
 				B67BC7162C3951E700315011 /* KeymapView.swift in Sources */,
 				6E66B0D528A0039D0099B907 /* ToastView.swift in Sources */,
@@ -848,7 +908,10 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "./PlayCover/PlayCover-Bridging-Header.h";
 				"SWIFT_OBJC_BRIDGING_HEADER[arch=*]" = "./PlayCover/PlayCover-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				SYSTEM_FRAMEWORK_SEARCH_PATHS = "$(SYSTEM_LIBRARY_DIR)/PrivateFrameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-F/System/Library/PrivateFrameworks",
+				);
 			};
 			name = Release;
 		};
@@ -951,7 +1014,10 @@
 				SWIFT_OBJC_BRIDGING_HEADER = "./PlayCover/PlayCover-Bridging-Header.h";
 				"SWIFT_OBJC_BRIDGING_HEADER[arch=*]" = "./PlayCover/PlayCover-Bridging-Header.h";
 				SWIFT_VERSION = 5.0;
-				SYSTEM_FRAMEWORK_SEARCH_PATHS = "$(SYSTEM_LIBRARY_DIR)/PrivateFrameworks";
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-F/System/Library/PrivateFrameworks",
+				);
 			};
 			name = Nightly;
 		};
