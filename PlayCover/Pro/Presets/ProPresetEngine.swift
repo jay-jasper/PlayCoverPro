@@ -165,6 +165,34 @@ final class ProPresetEngine: ObservableObject {
 
     /// Built-in domestic app presets (Tier 1: Exact BundleID, Tier 2: Category, Tier 3: Global Default)
     static let builtInExactPresets: [String: ProAppPreset] = [
+        "com.tencent.jkchess": ProAppPreset(
+            id: "builtin.jkchess",
+            displayName: "金铲铲之战 (iPad Pro 2K 高清横屏)",
+            bundleID: "com.tencent.jkchess",
+            category: .gaming,
+            iosDeviceModel: "iPad13,8",
+            windowWidth: 1920,
+            windowHeight: 1080,
+            customScaler: 2.0,
+            resolutionMode: 1,
+            resizableAspectRatioWidth: 16,
+            resizableAspectRatioHeight: 9,
+            input: ProRuntimeInputPreset(scrollMode: "nativeEnhanced", rightClickAction: "native", escToBack: false)
+        ),
+        "com.tencent.smoba": ProAppPreset(
+            id: "builtin.smoba",
+            displayName: "王者荣耀 (iPad Pro 高清横屏)",
+            bundleID: "com.tencent.smoba",
+            category: .gaming,
+            iosDeviceModel: "iPad13,8",
+            windowWidth: 1920,
+            windowHeight: 1080,
+            customScaler: 2.0,
+            resolutionMode: 1,
+            resizableAspectRatioWidth: 16,
+            resizableAspectRatioHeight: 9,
+            input: ProRuntimeInputPreset(scrollMode: "nativeEnhanced", rightClickAction: "native", escToBack: false)
+        ),
         "com.tencent.xin": ProAppPreset(
             id: "builtin.wechat",
             displayName: "微信 (手机竖屏优化)",
@@ -281,8 +309,8 @@ final class ProPresetEngine: ObservableObject {
         .video: ProAppPreset(id: "cat.video", displayName: "影音横屏模板", category: .video, iosDeviceModel: "iPad13,8", windowWidth: 1280, windowHeight: 800, resizableAspectRatioWidth: 16, resizableAspectRatioHeight: 10),
         .shopping: ProAppPreset(id: "cat.shopping", displayName: "购物外卖模板", category: .shopping, iosDeviceModel: "iPhone15,3", windowWidth: 430, windowHeight: 932, input: ProRuntimeInputPreset(scrollMode: "touchEmulated", scrollSpeed: 1.7)),
         .reading: ProAppPreset(id: "cat.reading", displayName: "阅读平板模板", category: .reading, iosDeviceModel: "iPad13,8", windowWidth: 840, windowHeight: 1040, resizableAspectRatioWidth: 4, resizableAspectRatioHeight: 5),
-        .gaming: ProAppPreset(id: "cat.gaming", displayName: "手游横屏模板", category: .gaming, iosDeviceModel: "iPad13,8", windowWidth: 1440, windowHeight: 900, resizableAspectRatioWidth: 16, resizableAspectRatioHeight: 10, input: ProRuntimeInputPreset(scrollMode: "nativeEnhanced", rightClickAction: "native", escToBack: false)),
-        .general: ProAppPreset(id: "cat.general", displayName: "全局默认模板", category: .general, iosDeviceModel: "iPhone15,3", windowWidth: 460, windowHeight: 900)
+        .gaming: ProAppPreset(id: "cat.gaming", displayName: "手游高清横屏模板 (Retina)", category: .gaming, iosDeviceModel: "iPad13,8", windowWidth: 1920, windowHeight: 1080, customScaler: 2.0, resolutionMode: 1, resizableAspectRatioWidth: 16, resizableAspectRatioHeight: 9, input: ProRuntimeInputPreset(scrollMode: "nativeEnhanced", rightClickAction: "native", escToBack: false)),
+        .general: ProAppPreset(id: "cat.general", displayName: "全局高清默认模板", category: .general, iosDeviceModel: "iPad13,8", windowWidth: 1440, windowHeight: 900, customScaler: 2.0, resolutionMode: 1, resizableAspectRatioWidth: 16, resizableAspectRatioHeight: 10)
     ]
 
     private init() {
@@ -354,14 +382,26 @@ final class ProPresetEngine: ObservableObject {
 
     func applyPresetIfNeeded(for app: PlayApp, category: ProAppCategory? = nil, isUpgrade: Bool) {
         let bid = app.info.bundleIdentifier
-        let incoming = Self.resolvePreset(bundleID: bid, category: category, userPresets: [:])
+        let inferredCategory = category ?? inferCategory(for: app)
+        let incoming = Self.resolvePreset(bundleID: bid, category: inferredCategory, userPresets: [:])
         let finalPreset: ProAppPreset
         if isUpgrade, let existing = userPresets[bid] {
             finalPreset = Self.mergePresetOnUpgrade(existing: existing, incoming: incoming)
         } else {
-            finalPreset = Self.resolvePreset(bundleID: bid, category: category, userPresets: userPresets)
+            finalPreset = Self.resolvePreset(bundleID: bid, category: inferredCategory, userPresets: userPresets)
         }
         apply(preset: finalPreset, to: app, markCustomized: false)
+    }
+
+    private func inferCategory(for app: PlayApp) -> ProAppCategory? {
+        if let orientations = app.info[object: "UISupportedInterfaceOrientations"] as? [String], !orientations.isEmpty {
+            let hasPortrait = orientations.contains { $0.contains("Portrait") }
+            let hasLandscape = orientations.contains { $0.contains("Landscape") }
+            if hasLandscape && !hasPortrait {
+                return .gaming
+            }
+        }
+        return nil
     }
 
     func apply(preset: ProAppPreset, to app: PlayApp, markCustomized: Bool = true) {

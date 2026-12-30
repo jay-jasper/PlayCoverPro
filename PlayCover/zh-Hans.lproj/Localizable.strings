@@ -386,3 +386,7 @@
 "ipaLibrary.AlphabeticalSort" = "按字母顺序排列应用来源";
 "alert.install.anyway" = "仍然安装";
 "alert.open.appstore" = "打开 Mac App Store";
+
+"alert.version.title" = "发现新版本";
+"alert.version.text" = "当前应用在资源源中有可用更新，是否立即下载升级？";
+"alert.start.anyway" = "仍然启动";
