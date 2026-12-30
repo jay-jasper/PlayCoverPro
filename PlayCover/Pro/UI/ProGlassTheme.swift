@@ -16,66 +16,66 @@ struct ProGlassCanvas<Content: View>: View {
     }
 
     var body: some View {
-        ZStack {
-            // Subtle luminous ambient orbs behind frosted materials
-            ZStack {
-                (colorScheme == .dark
-                    ? Color(red: 0.06, green: 0.07, blue: 0.12)
-                    : Color(red: 0.93, green: 0.95, blue: 0.99))
-                    .ignoresSafeArea()
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                ZStack {
+                    (colorScheme == .dark
+                        ? Color(red: 0.06, green: 0.07, blue: 0.12)
+                        : Color(red: 0.93, green: 0.95, blue: 0.99))
 
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.22, green: 0.56, blue: 0.98).opacity(colorScheme == .dark ? 0.34 : 0.22),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 340
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color(red: 0.22, green: 0.56, blue: 0.98).opacity(colorScheme == .dark ? 0.34 : 0.22),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 340
+                            )
                         )
-                    )
-                    .frame(width: 620, height: 620)
-                    .offset(x: -240, y: -210)
-                    .blur(radius: 40)
+                        .frame(width: 620, height: 620)
+                        .offset(x: -240, y: -210)
+                        .blur(radius: 40)
 
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.55, green: 0.32, blue: 0.96).opacity(colorScheme == .dark ? 0.30 : 0.18),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 320
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color(red: 0.55, green: 0.32, blue: 0.96).opacity(colorScheme == .dark ? 0.30 : 0.18),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 320
+                            )
                         )
-                    )
-                    .frame(width: 580, height: 580)
-                    .offset(x: 260, y: -140)
-                    .blur(radius: 48)
+                        .frame(width: 580, height: 580)
+                        .offset(x: 260, y: -140)
+                        .blur(radius: 48)
 
-                Circle()
-                    .fill(
-                        RadialGradient(
-                            colors: [
-                                Color(red: 0.12, green: 0.78, blue: 0.72).opacity(colorScheme == .dark ? 0.24 : 0.16),
-                                Color.clear
-                            ],
-                            center: .center,
-                            startRadius: 10,
-                            endRadius: 300
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [
+                                    Color(red: 0.12, green: 0.78, blue: 0.72).opacity(colorScheme == .dark ? 0.24 : 0.16),
+                                    Color.clear
+                                ],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 300
+                            )
                         )
-                    )
-                    .frame(width: 520, height: 520)
-                    .offset(x: 120, y: 240)
-                    .blur(radius: 52)
-            }
-            .allowsHitTesting(false)
-
-            content
-        }
+                        .frame(width: 520, height: 520)
+                        .offset(x: 120, y: 240)
+                        .blur(radius: 52)
+                }
+                .clipped()
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+            )
     }
 }
 
