@@ -153,6 +153,7 @@ private final class ProSessionDelegate: NSObject, URLSessionDownloadDelegate {
 @MainActor
 final class ProDownloadEngine: ObservableObject {
     static let shared = ProDownloadEngine()
+    static let maxConcurrentDownloads = 4
 
     @Published var tasks: [ProDownloadTaskItem] = []
     @Published var activeSnifferTask: ProDownloadTaskItem?
@@ -190,10 +191,36 @@ final class ProDownloadEngine: ObservableObject {
     }
 
     func activeTask(for bundleID: String) -> ProDownloadTaskItem? {
+        activeTask(bundleID: bundleID, version: nil)
+    }
+
+    func activeTask(bundleID: String, version: String? = nil) -> ProDownloadTaskItem? {
         tasks.first {
             $0.appItem.bundleID == bundleID &&
+            (version == nil || $0.appItem.version == version) &&
             ($0.status == .queued || $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting || $0.status == .paused)
         }
+    }
+
+    @discardableResult
+    func enqueueDirectURL(_ rawURLString: String) -> String? {
+        let trimmed = rawURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else {
+            return "请输入有效的 http/https 下载链接"
+        }
+        let name = url.deletingPathExtension().lastPathComponent
+        let item = ProStoreAppItem(
+            bundleID: "direct.\(abs(trimmed.hashValue))",
+            name: name.isEmpty ? (url.host ?? "直链 IPA") : name,
+            version: "direct",
+            downloadSpec: .direct(url: url, headers: [:]),
+            sourceID: "pro.direct",
+            sourceName: "直链下载"
+        )
+        enqueue(item, autoInstall: true)
+        return nil
     }
 
     func enqueue(_ item: ProStoreAppItem, autoInstall: Bool = true, isUpgrade: Bool = false, syncClones: Bool = false) {
@@ -295,6 +322,28 @@ final class ProDownloadEngine: ObservableObject {
         }
         lastSampleByID.removeValue(forKey: taskItem.id)
         tasks.removeAll { $0.id == taskItem.id }
+    }
+
+    func pauseAll() {
+        for task in tasks where task.status == .downloading || task.status == .queued {
+            pause(task)
+        }
+    }
+
+    func resumeAll() {
+        for task in tasks where task.status == .paused || task.status == .failed {
+            resume(task)
+        }
+    }
+
+    func retryFailed() {
+        for task in tasks where task.status == .failed {
+            resume(task)
+        }
+    }
+
+    func clearCompleted() {
+        tasks.removeAll { $0.status == .completed }
     }
 
     // MARK: - Delegate Event Handlers
