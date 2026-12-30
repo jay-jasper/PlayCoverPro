@@ -162,8 +162,6 @@ struct ProStoreView: View {
                     }
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
 
                 if !sourceEngine.offlineSources.isEmpty {
                     HStack(spacing: 8) {
@@ -175,7 +173,6 @@ struct ProStoreView: View {
                         Spacer()
                     }
                     .proGlassCard(cornerRadius: 12, padding: 10)
-                    .padding(.horizontal, 16)
                 }
 
                 // Content Area
@@ -228,7 +225,7 @@ struct ProStoreView: View {
                                         .font(.headline)
                                     Spacer()
                                 }
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, 4)
 
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 285), spacing: 14)], spacing: 14) {
                                     ForEach(filteredApps) { app in
@@ -239,7 +236,6 @@ struct ProStoreView: View {
                                         }
                                     }
                                 }
-                                .padding(.horizontal, 16)
                             }
 
                             if !sourceEngine.appStoreSearchResults.isEmpty {

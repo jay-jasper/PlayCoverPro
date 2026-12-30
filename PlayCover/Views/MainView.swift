@@ -37,35 +37,35 @@ struct MainView: View {
     var body: some View {
         GeometryReader { viewGeom in
             ProGlassCanvas {
-                HStack(spacing: 0) {
-                    if !sidebarCollapsed {
-                        floatingGlassSidebar
-                            .frame(width: sidebarWidth)
-                            .padding(.leading, 12)
-                            .padding(.top, 36)
-                            .padding(.bottom, 12)
-                            .transition(.move(edge: .leading).combined(with: .opacity))
-                    }
+                ZStack(alignment: .topLeading) {
+                    // Main unified layout below the 38pt transparent traffic-light bar
+                    HStack(spacing: 14) {
+                        if !sidebarCollapsed {
+                            floatingGlassSidebar
+                                .frame(width: sidebarWidth)
+                                .transition(.move(edge: .leading).combined(with: .opacity))
+                        }
 
-                    // Main Content Stage
-                    ZStack(alignment: .topLeading) {
                         contentStage
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .padding(.top, 38)
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
 
-                        // Floating Sidebar Collapse Button when collapsed
-                        if sidebarCollapsed {
-                            Button {
-                                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                    sidebarCollapsed = false
-                                }
-                            } label: {
-                                Image(systemName: "sidebar.left")
-                                    .font(.system(size: 13, weight: .semibold))
+                    // Top-left sidebar expand button cleanly placed next to traffic lights when collapsed
+                    if sidebarCollapsed {
+                        Button {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                                sidebarCollapsed = false
                             }
-                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                            .padding(.leading, 82)
-                            .padding(.top, 10)
+                        } label: {
+                            Image(systemName: "sidebar.left")
+                                .font(.system(size: 12, weight: .semibold))
                         }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        .padding(.leading, 80)
+                        .padding(.top, 4)
                     }
                 }
                 .ignoresSafeArea(.all, edges: .top)
@@ -333,27 +333,21 @@ struct MainView: View {
         switch selectedView {
         case 1:
             ProAppLibraryView()
-                .padding(.top, 6)
         case 2:
             ProNativeSourceView(
                 title: "IPA 资源库",
                 sourceApps: store.sourcesApps
             )
-            .padding(.top, 6)
         case 101:
             ProStoreView()
-                .padding(.top, 6)
         case 102:
             ProDownloadCenterView()
-                .padding(.top, 6)
         case 103:
             ProUpdateCenterView()
                 .environmentObject(apps)
-                .padding(.top, 6)
         case 104:
             ProToolboxView()
                 .environmentObject(apps)
-                .padding(.top, 6)
         case 200:
             if let hash = selectedSourceHash,
                let src = store.getEnabledSources().first(where: { $0.hashValue == hash }) {
@@ -361,12 +355,11 @@ struct MainView: View {
                     title: src.name,
                     sourceApps: src.data
                 )
-                .padding(.top, 6)
             } else {
-                ProStoreView().padding(.top, 6)
+                ProStoreView()
             }
         default:
-            ProStoreView().padding(.top, 6)
+            ProStoreView()
         }
     }
 

@@ -205,7 +205,6 @@ struct ProToolboxView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .padding(16)
         .onAppear {
             if selectedAppID == nil, let first = apps.apps.first {
                 selectedAppID = first.info.bundleIdentifier

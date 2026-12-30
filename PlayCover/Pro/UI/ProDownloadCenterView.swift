@@ -55,8 +55,6 @@ struct ProDownloadCenterView: View {
                     .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
 
                 if engine.tasks.isEmpty {
                     VStack(spacing: 14) {
@@ -86,8 +84,7 @@ struct ProDownloadCenterView: View {
                                 ProDownloadRow(task: task)
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 12)
                     }
                 }
             }

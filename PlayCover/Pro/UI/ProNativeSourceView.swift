@@ -112,8 +112,6 @@ struct ProNativeSourceView: View {
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
             }
             .proGlassCard(cornerRadius: 18, padding: 16)
-            .padding(.horizontal, 16)
-            .padding(.top, 14)
 
             if displayedApps.isEmpty {
                 VStack(spacing: 12) {
@@ -138,8 +136,7 @@ struct ProNativeSourceView: View {
                                 }
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 12)
                     } else {
                         LazyVStack(spacing: 10) {
                             ForEach(displayedApps, id: \.link) { app in
@@ -161,8 +158,7 @@ struct ProNativeSourceView: View {
                                 .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
                             }
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 12)
                     }
                 }
             }

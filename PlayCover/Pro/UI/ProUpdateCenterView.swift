@@ -47,8 +47,6 @@ struct ProUpdateCenterView: View {
                     .disabled(updateCenter.isChecking)
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
 
                 if let msg = updateCenter.statusMessage {
                     HStack(spacing: 8) {
@@ -57,14 +55,13 @@ struct ProUpdateCenterView: View {
                         Spacer()
                     }
                     .proGlassCard(cornerRadius: 12, padding: 10)
-                    .padding(.horizontal, 16)
                 }
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("可更新应用 (\(updateCenter.availableUpdates.count))")
                             .font(.headline)
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, 4)
 
                         if updateCenter.availableUpdates.isEmpty {
                             HStack(spacing: 14) {

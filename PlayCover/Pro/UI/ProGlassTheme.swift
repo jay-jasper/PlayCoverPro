@@ -145,8 +145,10 @@ struct ProGlassPrimaryButtonStyle: ButtonStyle {
         configuration.label
             .font(compact ? .caption.weight(.semibold) : .subheadline.weight(.semibold))
             .foregroundColor(.white)
-            .padding(.horizontal, compact ? 12 : 16)
-            .padding(.vertical, compact ? 6 : 8)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, compact ? 13 : 18)
+            .frame(height: compact ? 30 : 36)
             .background(
                 ZStack {
                     Capsule(style: .continuous)
@@ -181,8 +183,10 @@ struct ProGlassSecondaryButtonStyle: ButtonStyle {
         configuration.label
             .font(compact ? .caption.weight(.medium) : .subheadline.weight(.medium))
             .foregroundColor(destructive ? .red : .primary)
-            .padding(.horizontal, compact ? 10 : 14)
-            .padding(.vertical, compact ? 5 : 7)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, compact ? 11 : 15)
+            .frame(height: compact ? 30 : 36)
             .background(
                 Capsule(style: .continuous)
                     .fill(.thinMaterial)

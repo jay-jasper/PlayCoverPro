@@ -129,8 +129,6 @@ struct ProAppLibraryView: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
         }
         .proGlassCard(cornerRadius: 18, padding: 16)
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
     }
 
     @ViewBuilder
@@ -146,35 +144,38 @@ struct ProAppLibraryView: View {
                 .buttonStyle(.plain)
             }
             .proGlassCard(cornerRadius: 12, padding: 10)
-            .padding(.horizontal, 16)
         }
     }
 
     private var emptyStateView: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Circle()
-                    .fill(Color.accentColor.opacity(0.14))
-                    .frame(width: 76, height: 76)
-                Image(systemName: "plus.app.fill")
-                    .font(.system(size: 34))
-                    .foregroundColor(.accentColor)
+        VStack {
+            Spacer(minLength: 0)
+            VStack(spacing: 16) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.14))
+                        .frame(width: 72, height: 72)
+                    Image(systemName: "plus.app.fill")
+                        .font(.system(size: 32))
+                        .foregroundColor(.accentColor)
+                }
+                Text(appsVM.apps.isEmpty ? "还没有安装任何 iOS 应用" : "没有找到匹配的应用")
+                    .font(.title3.weight(.semibold))
+                Text("将本地 .ipa 文件直接拖放到此窗口，或前往左侧「多源聚合商店」搜索一键下载安装。")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 360)
+                Button("选择本地 IPA 安装") {
+                    selectIPAFile()
+                }
+                .buttonStyle(ProGlassPrimaryButtonStyle())
             }
-            Text(appsVM.apps.isEmpty ? "还没有安装任何 iOS 应用" : "没有找到匹配的应用")
-                .font(.title3.weight(.semibold))
-            Text("将本地 .ipa 文件直接拖放到此窗口，或前往左侧「多源聚合商店」搜索一键下载安装。")
-                .font(.caption)
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 420)
-            Button("选择本地 IPA 安装") {
-                selectIPAFile()
-            }
-            .buttonStyle(ProGlassPrimaryButtonStyle())
+            .frame(maxWidth: 440)
+            .proGlassCard(cornerRadius: 20, padding: 30)
+            Spacer(minLength: 0)
         }
-        .proGlassCard(cornerRadius: 20, padding: 30)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(24)
     }
 
     private var appsContentView: some View {
@@ -205,8 +206,7 @@ struct ProAppLibraryView: View {
                         )
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.bottom, 12)
             } else {
                 LazyVStack(spacing: 10) {
                     ForEach(displayedApps, id: \.info.bundleIdentifier) { app in
@@ -223,8 +223,7 @@ struct ProAppLibraryView: View {
                         )
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
+                .padding(.bottom, 12)
             }
         }
     }
