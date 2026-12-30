@@ -39,17 +39,25 @@ final class ProWindowAndHotkey {
     }
 
     private func unlockWindowResizeRestrictions() {
+        let applyUnlock: () -> Void = {
+            for scene in UIApplication.shared.connectedScenes {
+                if let windowScene = scene as? UIWindowScene {
+                    windowScene.sizeRestrictions?.minimumSize = CGSize(width: 360, height: 360)
+                    windowScene.sizeRestrictions?.maximumSize = CGSize(width: 10000, height: 10000)
+                }
+            }
+        }
+
+        applyUnlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: applyUnlock)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: applyUnlock)
+
         NotificationCenter.default.addObserver(
             forName: UIWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
-        ) { notification in
-            if let window = notification.object as? UIWindow,
-               let scene = window.windowScene {
-                scene.sizeRestrictions?.minimumSize = CGSize(width: 320, height: 320)
-                scene.sizeRestrictions?.maximumSize = CGSize(width: CGFloat.greatestFiniteMagnitude,
-                                                             height: CGFloat.greatestFiniteMagnitude)
-            }
+        ) { _ in
+            applyUnlock()
         }
     }
 

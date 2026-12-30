@@ -23,6 +23,8 @@ class AKPlugin: NSObject, Plugin {
         super.init()
         if let window = NSApplication.shared.windows.first {
             window.styleMask.insert([.resizable])
+            window.minSize = NSSize(width: 360, height: 360)
+            window.maxSize = NSSize(width: 10000, height: 10000)
             window.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
             window.isMovable = true
             window.isMovableByWindowBackground = true
@@ -53,6 +55,8 @@ class AKPlugin: NSObject, Plugin {
             queue: .main) { notif in
                 guard let win = notif.object as? NSWindow else { return }
                 win.styleMask.insert([.resizable])
+                win.minSize = NSSize(width: 360, height: 360)
+                win.maxSize = NSSize(width: 10000, height: 10000)
 
                 if self.hideTitleBarSetting == true {
                     win.styleMask.insert([.fullSizeContentView])
