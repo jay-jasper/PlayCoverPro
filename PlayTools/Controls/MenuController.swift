@@ -319,6 +319,11 @@ class MenuController {
                 title: "开/关日常快捷键宏",
                 image: UIImage(systemName: "bolt.circle"),
                 action: #selector(UIApplication.proToggleMacros(_:))
+            ),
+            UICommand(
+                title: "显示/隐藏贴边悬浮工具栏",
+                image: UIImage(systemName: "sidebar.right"),
+                action: #selector(UIApplication.proToggleFloatingToolbar(_:))
             )
         ]
         return UIMenu(

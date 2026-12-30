@@ -28,6 +28,7 @@ public struct ProRuntimeConfig: Codable {
     public var fixMacShortcuts: Bool = true
     public var fileBridgeEnabled: Bool = true
     public var macrosEnabled: Bool = true
+    public var floatingToolbarEnabled: Bool = true
 
     public init() {}
 
@@ -44,6 +45,7 @@ public struct ProRuntimeConfig: Codable {
         fixMacShortcuts = try c.decodeIfPresent(Bool.self, forKey: .fixMacShortcuts) ?? true
         fileBridgeEnabled = try c.decodeIfPresent(Bool.self, forKey: .fileBridgeEnabled) ?? true
         macrosEnabled = try c.decodeIfPresent(Bool.self, forKey: .macrosEnabled) ?? true
+        floatingToolbarEnabled = try c.decodeIfPresent(Bool.self, forKey: .floatingToolbarEnabled) ?? true
     }
 
     public static var sharedContainerProDir: URL {

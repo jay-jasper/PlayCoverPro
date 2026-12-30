@@ -25,6 +25,7 @@ public final class ProManager {
         ProWindowAndHotkey.shared.initialize(config: loaded)
         ProFileBridge.shared.initialize(config: loaded)
         ProMacroEngine.shared.initialize(bundleIdentifier: bundleID, enabled: loaded.macrosEnabled)
+        ProFloatingToolbar.shared.initialize(enabled: loaded.floatingToolbarEnabled)
     }
 }
 
@@ -48,5 +49,9 @@ extension UIApplication {
 
     @objc func proToggleMacros(_ sender: AnyObject) {
         ProMacroEngine.shared.toggleEnabled()
+    }
+
+    @objc func proToggleFloatingToolbar(_ sender: AnyObject) {
+        ProFloatingToolbar.shared.toggleVisibility()
     }
 }
