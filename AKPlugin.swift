@@ -14,66 +14,134 @@ private struct AKAppSettingsData: Codable {
     var hideTitleBar: Bool?
     var floatingWindow: Bool?
     var resolution: Int?
+    var windowWidth: Int?
+    var windowHeight: Int?
     var resizableAspectRatioWidth: Int?
     var resizableAspectRatioHeight: Int?
 }
 
+private struct AKSavedWindowFrame: Codable {
+    var x: Double
+    var y: Double
+    var width: Double
+    var height: Double
+}
+
 class AKPlugin: NSObject, Plugin {
+    private var didRestoreInitialFrame = false
+
     required override init() {
         super.init()
         if let window = NSApplication.shared.windows.first {
-            window.styleMask.insert([.resizable])
-            window.minSize = NSSize(width: 360, height: 360)
-            window.maxSize = NSSize(width: 10000, height: 10000)
-            window.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
-            window.isMovable = true
-            window.isMovableByWindowBackground = true
-
-            if self.hideTitleBarSetting == true {
-                window.styleMask.insert([.fullSizeContentView])
-                window.titlebarAppearsTransparent = true
-                window.titleVisibility = .hidden
-                window.toolbar = nil
-                window.title = ""
-            }
-
-            if self.floatingWindowSetting == true {
-                window.level = .floating
-            }
-
-            if let aspectRatio = self.aspectRatioSetting {
-                window.contentAspectRatio = aspectRatio
-            }
-
-            NSWindow.allowsAutomaticWindowTabbing = true
+            configureDesktopWindow(window)
+            restoreSavedOrDefaultFrame(for: window)
         }
 
-        // Apply the same appearance rules to any subsequent windows that may be created
+        // Apply appearance & frame restoration rules to any subsequent windows
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
-            queue: .main) { notif in
-                guard let win = notif.object as? NSWindow else { return }
-                win.styleMask.insert([.resizable])
-                win.minSize = NSSize(width: 360, height: 360)
-                win.maxSize = NSSize(width: 10000, height: 10000)
-
-                if self.hideTitleBarSetting == true {
-                    win.styleMask.insert([.fullSizeContentView])
-                    win.titlebarAppearsTransparent = true
-                    win.titleVisibility = .hidden
-                    win.toolbar = nil
-                    win.title = ""
-                }
-
-                if self.floatingWindowSetting == true {
-                    win.level = .floating
-                }
-
-                if let aspectRatio = self.aspectRatioSetting {
-                    win.contentAspectRatio = aspectRatio
+            queue: .main) { [weak self] notif in
+                guard let self, let win = notif.object as? NSWindow else { return }
+                self.configureDesktopWindow(win)
+                if !self.didRestoreInitialFrame {
+                    self.restoreSavedOrDefaultFrame(for: win)
                 }
         }
+
+        // Persist window size & position whenever the user finishes resizing, moving, or closing
+        for name in [NSWindow.didEndLiveResizeNotification, NSWindow.didMoveNotification, NSWindow.willCloseNotification] {
+            NotificationCenter.default.addObserver(
+                forName: name,
+                object: nil,
+                queue: .main) { [weak self] notif in
+                    guard let self, let win = notif.object as? NSWindow else { return }
+                    self.saveWindowFrame(win)
+            }
+        }
+
+        // Secondary pass after Catalyst/Unity finishes initial layout so first-launch window stays windowed & sized cleanly
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            guard let self, let win = NSApplication.shared.windows.first else { return }
+            self.configureDesktopWindow(win)
+            if !self.didRestoreInitialFrame {
+                self.restoreSavedOrDefaultFrame(for: win)
+            }
+        }
+    }
+
+    private func configureDesktopWindow(_ win: NSWindow) {
+        win.styleMask.insert([.resizable])
+        win.minSize = NSSize(width: 360, height: 360)
+        win.maxSize = NSSize(width: 10000, height: 10000)
+        win.contentAspectRatio = NSSize(width: 0, height: 0)
+        win.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
+        win.isMovable = true
+        win.isMovableByWindowBackground = true
+
+        if self.hideTitleBarSetting == true {
+            win.styleMask.insert([.fullSizeContentView])
+            win.titlebarAppearsTransparent = true
+            win.titleVisibility = .hidden
+            win.toolbar = nil
+            win.title = ""
+        }
+
+        if self.floatingWindowSetting == true {
+            win.level = .floating
+        }
+
+        NSWindow.allowsAutomaticWindowTabbing = true
+    }
+
+    private static var savedFrameURL: URL {
+        let bundleIdentifier = Bundle.main.bundleIdentifier ?? "unknown"
+        let dir = URL(fileURLWithPath: "/Users/\(NSUserName())/Library/Containers/io.playcover.PlayCover/Pro/WindowFrames", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("\(bundleIdentifier).json")
+    }
+
+    private func saveWindowFrame(_ win: NSWindow) {
+        guard !win.styleMask.contains(.fullScreen),
+              win.frame.width >= 320,
+              win.frame.height >= 320 else { return }
+        let payload = AKSavedWindowFrame(
+            x: Double(win.frame.origin.x),
+            y: Double(win.frame.origin.y),
+            width: Double(win.frame.width),
+            height: Double(win.frame.height)
+        )
+        if let data = try? JSONEncoder().encode(payload) {
+            try? data.write(to: Self.savedFrameURL, options: .atomic)
+        }
+    }
+
+    private func restoreSavedOrDefaultFrame(for win: NSWindow) {
+        guard !win.styleMask.contains(.fullScreen) else { return }
+        didRestoreInitialFrame = true
+
+        let visible = (win.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+
+        if let data = try? Data(contentsOf: Self.savedFrameURL),
+           let saved = try? JSONDecoder().decode(AKSavedWindowFrame.self, from: data),
+           saved.width >= 360, saved.height >= 360 {
+            let w = min(CGFloat(saved.width), visible.width - 20)
+            let h = min(CGFloat(saved.height), visible.height - 20)
+            let x = max(visible.minX + 10, min(visible.maxX - w - 10, CGFloat(saved.x)))
+            let y = max(visible.minY + 10, min(visible.maxY - h - 10, CGFloat(saved.y)))
+            win.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true, animate: false)
+            return
+        }
+
+        // First launch: use preset windowWidth x windowHeight (centered on desktop, never fullscreen)
+        let prefW = CGFloat(Self.akAppSettingsData?.windowWidth ?? 1280)
+        let prefH = CGFloat(Self.akAppSettingsData?.windowHeight ?? 720)
+        let scale = min(1.0, min((visible.width - 60) / max(360, prefW), (visible.height - 60) / max(360, prefH)))
+        let w = floor(max(360, prefW) * scale)
+        let h = floor(max(360, prefH) * scale)
+        let x = visible.midX - w / 2
+        let y = visible.midY - h / 2
+        win.setFrame(NSRect(x: x, y: y, width: w, height: h), display: true, animate: false)
     }
 
     var screenCount: Int {
@@ -361,6 +429,7 @@ class AKPlugin: NSObject, Plugin {
         // Do not permanently lock contentAspectRatio so rotation & free resizing never break
         window.contentAspectRatio = NSSize(width: 0, height: 0)
         window.setFrame(NSRect(x: newX, y: newY, width: targetW, height: targetH), display: true, animate: true)
+        saveWindowFrame(window)
     }
 
     func hideMainWindow() {
