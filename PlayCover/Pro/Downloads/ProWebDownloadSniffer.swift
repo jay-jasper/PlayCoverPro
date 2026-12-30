@@ -13,50 +13,54 @@ struct ProWebDownloadSnifferSheet: View {
     @State private var statusHint: String = "在网页中完成登录或点击下载按钮，系统会自动拦截直链并接管多线程下载"
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "safari")
-                    .foregroundColor(.accentColor)
-                Text("下载链路嗅探器 — \(taskItem.appItem.name)")
-                    .font(.headline)
-                Spacer()
-                Button("复制链接") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(currentURLString, forType: .string)
-                }
-                Button("浏览器打开") {
-                    if let url = URL(string: currentURLString) {
-                        NSWorkspace.shared.open(url)
+        ProGlassCanvas {
+            VStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        ProGlassHeader(
+                            icon: "safari.fill",
+                            title: "下载链路嗅探器 — \(taskItem.appItem.name)",
+                            subtitle: statusHint,
+                            gradient: [
+                                Color(red: 0.24, green: 0.56, blue: 0.99),
+                                Color(red: 0.54, green: 0.34, blue: 0.98)
+                            ]
+                        )
+                        Spacer(minLength: 10)
+                        Button("复制链接") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(currentURLString, forType: .string)
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        Button("浏览器打开") {
+                            if let url = URL(string: currentURLString) {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        Button("取消") {
+                            ProDownloadEngine.shared.cancelSniffing(for: taskItem)
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
+                        .keyboardShortcut(.cancelAction)
                     }
                 }
-                Button("取消") {
-                    ProDownloadEngine.shared.cancelSniffing(for: taskItem)
-                }
-                .keyboardShortcut(.cancelAction)
+                .proGlassCard(cornerRadius: 16, padding: 12)
+                .padding(.horizontal, 12)
+                .padding(.top, 12)
+
+                ProSnifferWebView(
+                    initialURL: taskItem.appItem.downloadSpec.primaryURL,
+                    currentURLString: $currentURLString,
+                    statusHint: $statusHint,
+                    onCaptured: { url, headers in
+                        ProDownloadEngine.shared.completeSniffing(for: taskItem, url: url, headers: headers)
+                    }
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             }
-            .padding(12)
-            .background(Color(NSColor.windowBackgroundColor))
-
-            HStack {
-                Text(statusHint)
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                Spacer()
-            }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 6)
-
-            Divider()
-
-            ProSnifferWebView(
-                initialURL: taskItem.appItem.downloadSpec.primaryURL,
-                currentURLString: $currentURLString,
-                statusHint: $statusHint,
-                onCaptured: { url, headers in
-                    ProDownloadEngine.shared.completeSniffing(for: taskItem, url: url, headers: headers)
-                }
-            )
         }
         .frame(minWidth: 860, minHeight: 620)
         .onAppear {

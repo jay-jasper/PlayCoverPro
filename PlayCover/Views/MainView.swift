@@ -21,6 +21,7 @@ struct MainView: View {
     @ObservedObject private var proUpdates = ProUpdateCenter.shared
     @ObservedObject private var proDownloads = ProDownloadEngine.shared
     @ObservedObject private var proSources = ProSourceEngine.shared
+    @ObservedObject private var versionCheck = VersionCheck.shared
 
     @Binding public var isSigningSetupShown: Bool
 
@@ -85,6 +86,69 @@ struct MainView: View {
                             .transition(.opacity.combined(with: .scale(scale: 0.97)))
                             .zIndex(100)
                     }
+
+                    if let updatePrompt = versionCheck.pendingPrompt {
+                        ZStack {
+                            Color.black.opacity(0.32)
+                                .ignoresSafeArea()
+                                .onTapGesture { versionCheck.resolvePrompt(.cancel) }
+
+                            VStack(spacing: 16) {
+                                HStack(spacing: 14) {
+                                    Image(nsImage: ProIconCache.shared.icon(forPath: updatePrompt.app.url.path))
+                                        .resizable()
+                                        .frame(width: 56, height: 56)
+                                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                        .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
+
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text("发现新版本 · \(updatePrompt.app.name)")
+                                            .font(.title3.weight(.bold))
+                                            .lineLimit(1)
+                                        HStack(spacing: 6) {
+                                            ProGlassPill(text: "v\(updatePrompt.currentVersion)", color: .secondary)
+                                            Image(systemName: "arrow.right")
+                                                .font(.caption2)
+                                                .foregroundColor(.secondary)
+                                            ProGlassPill(text: "v\(updatePrompt.newVersion)", color: .green)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+
+                                Text("选择「保留数据安全升级」将通过 Pro 高速引擎下载新版，升级前自动备份旧版 .app 并完整保留沙盒 Data 与资源包，失败可一键回滚。")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                                HStack(spacing: 10) {
+                                    Button("取消") {
+                                        versionCheck.resolvePrompt(.cancel)
+                                    }
+                                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                                    Spacer()
+
+                                    Button("仍然启动") {
+                                        versionCheck.resolvePrompt(.launchAnyway)
+                                    }
+                                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                                    Button {
+                                        versionCheck.resolvePrompt(.safeUpgrade)
+                                    } label: {
+                                        Label("保留数据安全升级", systemImage: "arrow.down.circle.fill")
+                                    }
+                                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                                }
+                            }
+                            .proGlassCard(cornerRadius: 20, padding: 20)
+                            .frame(width: 460)
+                            .shadow(color: .black.opacity(0.32), radius: 26, y: 12)
+                        }
+                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                        .zIndex(120)
+                    }
                 }
                 .ignoresSafeArea(.all, edges: .top)
             }
@@ -92,6 +156,11 @@ struct MainView: View {
                 self.selectedView = URLObserved.type == .source ? 2 : 101
                 ProMenuBarController.shared.start()
                 ProWatchFolderService.shared.startIfEnabled()
+                versionCheck.onNavigateToDownloads = {
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
+                        self.selectedView = 102
+                    }
+                }
                 configureMainWindowChrome()
             }
             .toastOverlay {
