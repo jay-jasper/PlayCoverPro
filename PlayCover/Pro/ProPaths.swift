@@ -42,6 +42,30 @@ enum ProPaths {
         rootDir.appendingPathComponent("itunes_metadata_cache.json")
     }
 
+    static var catalogCacheURL: URL {
+        rootDir.appendingPathComponent("catalog_cache.json")
+    }
+
+    static var windowFramesDir: URL {
+        ensureDir(rootDir.appendingPathComponent("WindowFrames", isDirectory: true))
+    }
+
+    static func cleanupStaleDownloadTempFiles(olderThanHours: Double = 24) {
+        let fm = FileManager.default
+        let cutoff = Date().addingTimeInterval(-olderThanHours * 3600)
+        guard let items = try? fm.contentsOfDirectory(
+            at: downloadsDir,
+            includingPropertiesForKeys: [.contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else { return }
+        for url in items where url.pathExtension == "download" || url.pathExtension == "part" {
+            if let mod = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
+               mod < cutoff {
+                try? fm.removeItem(at: url)
+            }
+        }
+    }
+
     static var downloadQueueURL: URL {
         rootDir.appendingPathComponent("download_queue.json")
     }

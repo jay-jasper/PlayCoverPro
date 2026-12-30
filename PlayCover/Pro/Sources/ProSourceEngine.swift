@@ -419,6 +419,23 @@ final class ProSourceEngine: ObservableObject {
         loadCustomRepos()
         reloadRulesFromDisk()
         loadSourceHealth()
+        loadCachedCatalog()
+    }
+
+    private func loadCachedCatalog() {
+        if let data = try? Data(contentsOf: ProPaths.catalogCacheURL),
+           let items = try? JSONDecoder().decode([ProStoreAppItem].self, from: data),
+           !items.isEmpty {
+            aggregatedApps = Self.aggregate(items: items)
+        }
+    }
+
+    private func saveCatalogCache(_ items: [ProStoreAppItem]) {
+        Task.detached(priority: .utility) {
+            if let data = try? JSONEncoder().encode(items) {
+                try? data.write(to: ProPaths.catalogCacheURL, options: .atomic)
+            }
+        }
     }
 
     func loadCustomRepos() {
@@ -686,6 +703,9 @@ final class ProSourceEngine: ObservableObject {
         persistSourceHealth()
         lastRefreshAt = checkedAt
         aggregatedApps = Self.aggregate(items: collected)
+        if !collected.isEmpty {
+            saveCatalogCache(collected)
+        }
         isLoading = false
 
         // Trigger background metadata enrichment for top items missing icons

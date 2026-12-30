@@ -495,6 +495,15 @@ struct ProToolboxView: View {
                 }
                 .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                 .disabled(containerManager.isBusy)
+
+                Button {
+                    let frameFile = ProPaths.windowFramesDir.appendingPathComponent("\(app.info.bundleIdentifier).json")
+                    try? FileManager.default.removeItem(at: frameFile)
+                    statusBanner = "已重置 \(app.name) 的记忆窗口大小与位置，下次启动将恢复默认 1280×720"
+                } label: {
+                    Label("重置窗口记忆", systemImage: "arrow.uturn.backward")
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
             }
 
             if let msg = containerManager.statusMessage {
@@ -502,6 +511,12 @@ struct ProToolboxView: View {
             }
         }
         .proGlassCard(cornerRadius: 16, padding: 14)
+        .onAppear {
+            if containerManager.statsByBundleID[app.info.bundleIdentifier] == nil && !containerManager.isScanning {
+                let ids = apps.apps.map { $0.info.bundleIdentifier }
+                Task { await containerManager.scanDiskUsage(for: ids) }
+            }
+        }
 
         VStack(alignment: .leading, spacing: 12) {
             Text("下载目录自动监听安装（Watch Folder）").font(.headline)

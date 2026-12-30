@@ -337,7 +337,7 @@ private struct ProAppGridCard: View {
     var body: some View {
         VStack(spacing: 10) {
             ZStack(alignment: .topTrailing) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
                     .resizable()
                     .scaledToFit()
                     .frame(width: 72, height: 72)
@@ -406,7 +406,7 @@ private struct ProAppListCard: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+            Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
                 .resizable()
                 .frame(width: 44, height: 44)
                 .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))

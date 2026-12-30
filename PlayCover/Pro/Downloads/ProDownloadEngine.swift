@@ -32,6 +32,7 @@ public final class ProDownloadTaskItem: ObservableObject, Identifiable {
     public var autoInstall: Bool = true
     public var isUpgrade: Bool = false
     public var syncClonesOnUpgrade: Bool = false
+    public var didRetryTokenRefresh: Bool = false
 
     public var progress: Double {
         guard totalBytes > 0 else { return 0 }
@@ -175,6 +176,9 @@ final class ProDownloadEngine: ObservableObject {
     private var lastSampleByID: [String: (bytes: Int64, time: Date)] = [:]
 
     private init() {
+        Task.detached(priority: .utility) {
+            ProPaths.cleanupStaleDownloadTempFiles()
+        }
         sessionDelegate.onProgress = { [weak self] taskIdent, written, expected, response in
             Task { @MainActor [weak self] in
                 self?.handleProgress(taskIdentifier: taskIdent, written: written, expected: expected, response: response)
@@ -407,6 +411,23 @@ final class ProDownloadEngine: ObservableObject {
             }
             if !(200...299).contains(http.statusCode) {
                 try? FileManager.default.removeItem(at: tempFileURL)
+                // Auto-refresh source token once on 401/403/410 (e.g. expired decrypt.day tokenized URL)
+                if [401, 403, 410].contains(http.statusCode), !taskItem.didRetryTokenRefresh {
+                    taskItem.didRetryTokenRefresh = true
+                    taskItem.status = .queued
+                    Task { @MainActor in
+                        await ProSourceEngine.shared.refreshAllSources()
+                        if let fresh = ProSourceEngine.shared.aggregatedApps
+                            .first(where: { $0.bundleID == taskItem.appItem.bundleID })?.recommendedVariant {
+                            taskItem.resolvedURL = fresh.downloadSpec.primaryURL
+                            self.startDownload(taskItem)
+                        } else {
+                            taskItem.status = .failed
+                            taskItem.errorMessage = "下载失败 (HTTP \(http.statusCode))，自动续期未找到有效新链接"
+                        }
+                    }
+                    return
+                }
                 taskItem.status = .failed
                 taskItem.errorMessage = "下载失败 (HTTP \(http.statusCode))，该源链接可能已过期，请刷新源重试"
                 return

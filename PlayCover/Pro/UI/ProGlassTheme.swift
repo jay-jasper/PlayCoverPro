@@ -303,3 +303,23 @@ struct ProGlassHeader: View {
         }
     }
 }
+
+// MARK: - Cached Local App Icon Loader (avoids repeated synchronous NSWorkspace disk lookups)
+final class ProIconCache {
+    static let shared = ProIconCache()
+    private let cache = NSCache<NSString, NSImage>()
+
+    private init() {
+        cache.countLimit = 128
+    }
+
+    func icon(forPath path: String) -> NSImage {
+        let key = path as NSString
+        if let cached = cache.object(forKey: key) {
+            return cached
+        }
+        let img = NSWorkspace.shared.icon(forFile: path)
+        cache.setObject(img, forKey: key)
+        return img
+    }
+}
