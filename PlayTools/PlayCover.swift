@@ -17,6 +17,7 @@ public class PlayCover: NSObject {
         UserPluginLoader.initialize()
         PlayScreen.shared.initialize()
         PlayInput.shared.initialize()
+        ProManager.shared.initialize()
         DiscordIPC.shared.initialize()
 
         if PlaySettings.shared.rootWorkDir {

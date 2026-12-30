@@ -198,6 +198,7 @@ class MenuController {
             builder.insertSibling(MenuController.debuggingMenu(), afterMenu: .view)
         }
         builder.insertSibling(MenuController.keymappingMenu(), afterMenu: .view)
+        builder.insertSibling(MenuController.proMenu(), afterMenu: .keymappingMenu)
     }
 
     static func debuggingMenu() -> UIMenu {
@@ -285,9 +286,53 @@ class MenuController {
                       options: [],
                       children: [arrowKeysGroup])
     }
+
+    class func proMenu() -> UIMenu {
+        let items: [UIMenuElement] = [
+            UIKeyCommand(
+                title: "切换窗口置顶",
+                image: UIImage(systemName: "pin.fill"),
+                action: #selector(UIApplication.proToggleAlwaysOnTop(_:)),
+                input: "P",
+                modifierFlags: [.command, .shift]
+            ),
+            UIKeyCommand(
+                title: "切换窗口比例 (竖屏/平板/横屏)",
+                image: UIImage(systemName: "aspectratio"),
+                action: #selector(UIApplication.proCycleWindowAspect(_:)),
+                input: "R",
+                modifierFlags: [.command, .shift]
+            ),
+            UIKeyCommand(
+                title: "在 Finder 中打开沙盒目录",
+                image: UIImage(systemName: "folder"),
+                action: #selector(UIApplication.proOpenSandboxDocuments(_:)),
+                input: "O",
+                modifierFlags: [.command, .shift]
+            ),
+            UICommand(
+                title: "切换触控模拟滚轮",
+                image: UIImage(systemName: "computermouse"),
+                action: #selector(UIApplication.proToggleTouchScroll(_:))
+            ),
+            UICommand(
+                title: "开/关日常快捷键宏",
+                image: UIImage(systemName: "bolt.circle"),
+                action: #selector(UIApplication.proToggleMacros(_:))
+            )
+        ]
+        return UIMenu(
+            title: "PlayCover Pro",
+            image: nil,
+            identifier: .proMenu,
+            options: [],
+            children: items
+        )
+    }
 }
 
 extension UIMenu.Identifier {
+    static var proMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.pro") }
     static var keymappingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.editor") }
     static var keymappingOptionsMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.keymapping") }
     static var debuggingMenu: UIMenu.Identifier { UIMenu.Identifier("io.playcover.PlayTools.menus.debug") }

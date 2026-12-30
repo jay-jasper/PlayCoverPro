@@ -31,4 +31,14 @@ public protocol Plugin: NSObjectProtocol {
     func setupScrollWheel(_ onMoved: @escaping (CGFloat, CGFloat) -> Bool)
     func urlForApplicationWithBundleIdentifier(_ value: String) -> URL?
     func setMenuBarVisible(_ value: Bool)
+
+    // MARK: - PlayCover Pro AppKit Bridge
+    func setupMagnify(_ handler: @escaping (CGFloat, Bool) -> Bool)
+    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, String?) -> Bool)
+    func toggleFloatingWindow() -> Bool
+    func setWindowAspectPreset(width: CGFloat, height: CGFloat, freeResize: Bool)
+    func hideMainWindow()
+    func readMacPasteboardImageData() -> Data?
+    func openDirectoryInFinder(_ path: String)
+    func setupFileDrop(_ handler: @escaping ([String]) -> Void)
 }

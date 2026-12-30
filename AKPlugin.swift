@@ -287,6 +287,119 @@ class AKPlugin: NSObject, Plugin {
         NSMenu.setMenuBarVisible(visible)
     }
 
+    // MARK: - PlayCover Pro AppKit Bridge
+
+    private var fileDropOverlay: ProFileDropOverlayView?
+
+    func setupMagnify(_ handler: @escaping (CGFloat, Bool) -> Bool) {
+        NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
+            let ended = event.phase == .ended || event.phase == .cancelled
+            if handler(event.magnification, ended) {
+                return nil
+            }
+            return event
+        }
+    }
+
+    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, String?) -> Bool) {
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
+            let chars = event.charactersIgnoringModifiers
+            if handler(event.keyCode, flags, chars) {
+                return nil
+            }
+            return event
+        }
+    }
+
+    func toggleFloatingWindow() -> Bool {
+        guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first else {
+            return false
+        }
+        let nextFloating = window.level != .floating
+        window.level = nextFloating ? .floating : .normal
+        return nextFloating
+    }
+
+    func setWindowAspectPreset(width: CGFloat, height: CGFloat, freeResize: Bool) {
+        guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first else {
+            return
+        }
+        window.styleMask.insert(.resizable)
+        if freeResize {
+            window.resizeIncrements = NSSize(width: 1, height: 1)
+            return
+        }
+        guard width > 0, height > 0 else { return }
+        var frame = window.frame
+        let topY = frame.maxY
+        frame.size = NSSize(width: width, height: height)
+        frame.origin.y = topY - height
+        window.contentAspectRatio = NSSize(width: width, height: height)
+        window.setFrame(frame, display: true, animate: true)
+    }
+
+    func hideMainWindow() {
+        if let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first {
+            window.orderOut(nil)
+        }
+    }
+
+    func readMacPasteboardImageData() -> Data? {
+        let pb = NSPasteboard.general
+        if let pngData = pb.data(forType: .png) {
+            return pngData
+        }
+        if let tiffData = pb.data(forType: .tiff),
+           let rep = NSBitmapImageRep(data: tiffData),
+           let png = rep.representation(using: .png, properties: [:]) {
+            return png
+        }
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] {
+            let imageExts: Set<String> = ["png", "jpg", "jpeg", "heic", "gif", "webp", "bmp", "tiff"]
+            if let imgURL = urls.first(where: { imageExts.contains($0.pathExtension.lowercased()) }) {
+                return try? Data(contentsOf: imgURL)
+            }
+        }
+        return nil
+    }
+
+    func openDirectoryInFinder(_ path: String) {
+        let url = URL(fileURLWithPath: path)
+        if !FileManager.default.fileExists(atPath: path) {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    func setupFileDrop(_ handler: @escaping ([String]) -> Void) {
+        let attachOverlay: (NSWindow) -> Void = { [weak self] window in
+            guard let self, let contentView = window.contentView else { return }
+            if let existing = self.fileDropOverlay, existing.superview === contentView {
+                existing.onFilesDropped = handler
+                return
+            }
+            let overlay = ProFileDropOverlayView(frame: contentView.bounds)
+            overlay.autoresizingMask = [.width, .height]
+            overlay.onFilesDropped = handler
+            contentView.addSubview(overlay)
+            self.fileDropOverlay = overlay
+        }
+
+        if let window = NSApplication.shared.windows.first {
+            attachOverlay(window)
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification,
+            object: nil,
+            queue: .main
+        ) { notif in
+            if let window = notif.object as? NSWindow {
+                attachOverlay(window)
+            }
+        }
+    }
+
     /// Convenience instance property that exposes the cached static preference.
     private var hideTitleBarSetting: Bool { Self.akAppSettingsData?.hideTitleBar ?? false }
     private var floatingWindowSetting: Bool { Self.akAppSettingsData?.floatingWindow ?? false }
@@ -313,4 +426,43 @@ class AKPlugin: NSObject, Plugin {
         }
         return decoded
     }()
+}
+
+// MARK: - Transparent Drag & Drop Receiver Overlay
+private final class ProFileDropOverlayView: NSView {
+    var onFilesDropped: (([String]) -> Void)?
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        registerForDraggedTypes([.fileURL])
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Never intercept normal mouse events; AppKit still delivers drag-and-drop to registered views.
+        return nil
+    }
+
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        return .copy
+    }
+
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        let pb = sender.draggingPasteboard
+        guard let urls = pb.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty else {
+            return false
+        }
+        let paths = urls.map { $0.path }
+        DispatchQueue.main.async { [weak self] in
+            self?.onFilesDropped?(paths)
+        }
+        return true
+    }
 }

@@ -88,6 +88,12 @@
 		B6D774FF2ACFC3D900C0D9D8 /* SwordRPC in Frameworks */ = {isa = PBXBuildFile; productRef = B6D774FE2ACFC3D900C0D9D8 /* SwordRPC */; };
 		D04B12CA2EF6F3DD008FEC14 /* MediaVolume.m in Sources */ = {isa = PBXBuildFile; fileRef = D04B12C92EF6F3DD008FEC14 /* MediaVolume.m */; };
 		EEB248592B81D074000C230A /* PlayedAppleDB.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEB248582B81D074000C230A /* PlayedAppleDB.swift */; };
+		70BE86261B45D0A3E26ECDF2 /* ProConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F9D1D62B15ADB2143AF6442 /* ProConfig.swift */; };
+		9ABC4F2511C6F26F83AD42E7 /* ProFileBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 080F97DBA344F2D57262BD4C /* ProFileBridge.swift */; };
+		90F8B13AE16641CC54CE2BDF /* ProInputEnhancer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC17109C44347F9A493DC813 /* ProInputEnhancer.swift */; };
+		3A7528CBB068F0BFE3686E22 /* ProMacroEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE3117D7DF86735A3A92B005 /* ProMacroEngine.swift */; };
+		6E16E3FF16800BD6A798DC39 /* ProManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16DD9F5E458AB2BCD658A1A /* ProManager.swift */; };
+		C5C2ED804EFE13B9C809DCF8 /* ProWindowAndHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -191,6 +197,12 @@
 		D04B12C92EF6F3DD008FEC14 /* MediaVolume.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = MediaVolume.m; sourceTree = "<group>"; };
 		D04B12CC2EF6F3F9008FEC14 /* MediaVolume.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MediaVolume.h; sourceTree = "<group>"; };
 		EEB248582B81D074000C230A /* PlayedAppleDB.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayedAppleDB.swift; sourceTree = "<group>"; };
+		2F9D1D62B15ADB2143AF6442 /* ProConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProConfig.swift"; path = "ProConfig.swift"; sourceTree = "<group>"; };
+		080F97DBA344F2D57262BD4C /* ProFileBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProFileBridge.swift"; path = "ProFileBridge.swift"; sourceTree = "<group>"; };
+		FC17109C44347F9A493DC813 /* ProInputEnhancer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProInputEnhancer.swift"; path = "ProInputEnhancer.swift"; sourceTree = "<group>"; };
+		FE3117D7DF86735A3A92B005 /* ProMacroEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProMacroEngine.swift"; path = "ProMacroEngine.swift"; sourceTree = "<group>"; };
+		A16DD9F5E458AB2BCD658A1A /* ProManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProManager.swift"; path = "ProManager.swift"; sourceTree = "<group>"; };
+		B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProWindowAndHotkey.swift"; path = "ProWindowAndHotkey.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -439,6 +451,7 @@
 		AA7196DA287A447700623C15 /* PlayTools */ = {
 			isa = PBXGroup;
 			children = (
+				615FC158D16BAD7D3FE19AFA /* Pro */,
 				ABCECEE729750BB100746595 /* MysticRunes */,
 				B127172328817AC70025112B /* DiscordActivity */,
 				AA719721287A480C00623C15 /* Controls */,
@@ -559,6 +572,19 @@
 				B1271728288284BE0025112B /* DiscordActivity.swift */,
 			);
 			path = DiscordActivity;
+			sourceTree = "<group>";
+		};
+		615FC158D16BAD7D3FE19AFA /* Pro */ = {
+			isa = PBXGroup;
+			children = (
+				B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */,
+				A16DD9F5E458AB2BCD658A1A /* ProManager.swift */,
+				FE3117D7DF86735A3A92B005 /* ProMacroEngine.swift */,
+				FC17109C44347F9A493DC813 /* ProInputEnhancer.swift */,
+				080F97DBA344F2D57262BD4C /* ProFileBridge.swift */,
+				2F9D1D62B15ADB2143AF6442 /* ProConfig.swift */,
+			);
+			path = Pro;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -718,6 +744,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C5C2ED804EFE13B9C809DCF8 /* ProWindowAndHotkey.swift in Sources */,
+				6E16E3FF16800BD6A798DC39 /* ProManager.swift in Sources */,
+				3A7528CBB068F0BFE3686E22 /* ProMacroEngine.swift in Sources */,
+				90F8B13AE16641CC54CE2BDF /* ProInputEnhancer.swift in Sources */,
+				9ABC4F2511C6F26F83AD42E7 /* ProFileBridge.swift in Sources */,
+				70BE86261B45D0A3E26ECDF2 /* ProConfig.swift in Sources */,
 				954389CA2B392D7800B063BB /* DraggableButton.swift in Sources */,
 				9562D16D2AB505D4002C329D /* ControllerEventAdapter.swift in Sources */,
 				B444BB0D2F49C1D100ADCC5A /* ControllerFocus.m in Sources */,
