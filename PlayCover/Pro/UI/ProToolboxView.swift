@@ -38,7 +38,6 @@ struct ProToolboxView: View {
     }
 
     var body: some View {
-        ProGlassCanvas {
             HStack(spacing: 14) {
                 // Left: Frosted App Rail
                 VStack(alignment: .leading, spacing: 10) {
@@ -207,7 +206,6 @@ struct ProToolboxView: View {
                 }
             }
             .padding(16)
-        }
         .onAppear {
             if selectedAppID == nil, let first = apps.apps.first {
                 selectedAppID = first.info.bundleIdentifier

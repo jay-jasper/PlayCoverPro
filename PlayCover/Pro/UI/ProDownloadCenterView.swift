@@ -18,7 +18,6 @@ struct ProDownloadCenterView: View {
     }
 
     var body: some View {
-        ProGlassCanvas {
             VStack(spacing: 14) {
                 // Header Glass Card
                 HStack(spacing: 12) {
@@ -92,7 +91,6 @@ struct ProDownloadCenterView: View {
                     }
                 }
             }
-        }
         .sheet(item: $engine.activeSnifferTask) { task in
             ProWebDownloadSnifferSheet(taskItem: task)
         }

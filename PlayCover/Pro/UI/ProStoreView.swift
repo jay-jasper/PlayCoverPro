@@ -38,7 +38,6 @@ struct ProStoreView: View {
     }
 
     var body: some View {
-        ProGlassCanvas {
             VStack(spacing: 14) {
                 // Hero Glass Header
                 VStack(spacing: 12) {
@@ -296,7 +295,6 @@ struct ProStoreView: View {
                     }
                 }
             }
-        }
         .sheet(isPresented: $showAddRepoSheet) {
             ProSourceManagerSheet(
                 newRepoName: $newRepoName,

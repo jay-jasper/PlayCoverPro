@@ -90,8 +90,18 @@ struct PlayCoverApp: App {
                     NSWindow.allowsAutomaticWindowTabbing = false
                     SoundDeviceService.shared.prepareSoundDevice()
                     NotifyService.shared.allowNotify()
+                    DispatchQueue.main.async {
+                        if let window = NSApplication.shared.windows.first {
+                            window.titleVisibility = .hidden
+                            window.titlebarAppearsTransparent = true
+                            window.styleMask.insert(.fullSizeContentView)
+                            window.isMovableByWindowBackground = true
+                            window.backgroundColor = .clear
+                        }
+                    }
                 }
         }
+        .windowStyle(.hiddenTitleBar)
         .handlesExternalEvents(matching: ["{same path of URL?}"]) // create new window if doesn't exist
         .commands {
             SidebarCommands()

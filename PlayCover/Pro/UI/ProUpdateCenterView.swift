@@ -11,7 +11,6 @@ struct ProUpdateCenterView: View {
     @State private var syncClones = true
 
     var body: some View {
-        ProGlassCanvas {
             VStack(spacing: 14) {
                 // Header Glass Card
                 HStack(spacing: 12) {
@@ -150,7 +149,6 @@ struct ProUpdateCenterView: View {
                     .padding(.bottom, 24)
                 }
             }
-        }
         .onAppear {
             Task { await updateCenter.checkForUpdates() }
         }
