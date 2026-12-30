@@ -60,6 +60,17 @@ public final class ProDownloadTaskItem: ObservableObject, Identifiable {
     }
 }
 
+public enum ProDownloadFlowError: Error, LocalizedError {
+    case requiresWebSniffer(URL)
+
+    public var errorDescription: String? {
+        switch self {
+        case .requiresWebSniffer:
+            return "该链接返回了网页，需要通过内置嗅探器获取真实下载地址"
+        }
+    }
+}
+
 // MARK: - Resumable Multi-Segment HTTP Range Downloader
 public actor ProRangeDownloader {
     public static func download(
@@ -70,25 +81,34 @@ public actor ProRangeDownloader {
         segmentCount: Int = 6,
         progressHandler: @escaping @Sendable (Int64, Int64) -> Void
     ) async throws -> URL {
-        // 1. Probe server for Content-Length and Accept-Ranges
+        // 1. Probe server (automatically following 302 redirects) for Content-Type, Content-Length, and Accept-Ranges
         var headReq = URLRequest(url: url)
         headReq.httpMethod = "HEAD"
         headers.forEach { headReq.setValue($1, forHTTPHeaderField: $0) }
 
+        var effectiveURL = url
         var totalBytes: Int64 = -1
         var supportsRanges = false
 
         if let (_, resp) = try? await URLSession.shared.data(for: headReq),
            let http = resp as? HTTPURLResponse {
+            if let finalURL = http.url {
+                effectiveURL = finalURL
+            }
+            let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            let disposition = (http.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased()
+            if contentType.contains("text/html") && !disposition.contains("attachment") {
+                throw ProDownloadFlowError.requiresWebSniffer(effectiveURL)
+            }
             totalBytes = http.expectedContentLength
             let acceptRanges = http.value(forHTTPHeaderField: "Accept-Ranges")?.lowercased() ?? ""
             supportsRanges = (acceptRanges.contains("bytes") && totalBytes > 512 * 1024)
         }
 
-        // Fallback to single-stream download when server doesn't advertise byte ranges
+        // Fallback to single-stream download when server doesn't advertise byte ranges (e.g. presigned R2/S3 chunked streams)
         if !supportsRanges || totalBytes <= 0 {
             return try await singleStreamDownload(
-                url: url,
+                url: effectiveURL,
                 headers: headers,
                 destinationURL: destinationPartURL,
                 progressHandler: progressHandler
@@ -111,7 +131,7 @@ public actor ProRangeDownloader {
                 let end = (i == count - 1) ? (totalBytes - 1) : (start + chunkSize - 1)
                 segs.append(ProSegmentState(index: i, start: start, end: end, downloaded: 0))
             }
-            meta = ProDownloadMeta(url: url, totalBytes: totalBytes, segments: segs)
+            meta = ProDownloadMeta(url: effectiveURL, totalBytes: totalBytes, segments: segs)
             FileManager.default.createFile(atPath: destinationPartURL.path, contents: nil)
             let fh = try FileHandle(forWritingTo: destinationPartURL)
             try fh.truncate(atOffset: UInt64(totalBytes))
@@ -126,7 +146,7 @@ public actor ProRangeDownloader {
             for seg in meta.segments where !seg.isComplete {
                 group.addTask {
                     try await downloadSegment(
-                        url: url,
+                        url: effectiveURL,
                         headers: headers,
                         segment: seg,
                         partURL: destinationPartURL,
@@ -192,6 +212,16 @@ public actor ProRangeDownloader {
         var req = URLRequest(url: url)
         headers.forEach { req.setValue($1, forHTTPHeaderField: $0) }
         let (bytes, response) = try await URLSession.shared.bytes(for: req)
+        if let http = response as? HTTPURLResponse {
+            let contentType = (http.value(forHTTPHeaderField: "Content-Type") ?? "").lowercased()
+            let disposition = (http.value(forHTTPHeaderField: "Content-Disposition") ?? "").lowercased()
+            if contentType.contains("text/html") && !disposition.contains("attachment") {
+                throw ProDownloadFlowError.requiresWebSniffer(http.url ?? url)
+            }
+            if !(200...299).contains(http.statusCode) {
+                throw NSError(domain: "ProDownloadEngine", code: http.statusCode, userInfo: [NSLocalizedDescriptionKey: "下载失败 (HTTP \(http.statusCode))"])
+            }
+        }
         let total = max(0, response.expectedContentLength)
 
         FileManager.default.createFile(atPath: destinationURL.path, contents: nil)
@@ -423,6 +453,10 @@ final class ProDownloadEngine: ObservableObject {
                         }
                     }
                 }
+            } catch ProDownloadFlowError.requiresWebSniffer(let webURL) {
+                taskItem.resolvedURL = webURL
+                taskItem.status = .sniffing
+                self.activeSnifferTask = taskItem
             } catch is CancellationError {
                 taskItem.status = .paused
             } catch {

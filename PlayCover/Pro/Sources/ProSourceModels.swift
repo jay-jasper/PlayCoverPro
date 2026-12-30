@@ -24,6 +24,7 @@ public struct ProStoreAppItem: Identifiable, Codable, Hashable, Sendable {
     public var version: String
     public var buildNumber: String?
     public var iconURL: URL?
+    public var itunesLookupURL: URL?
     public var downloadSpec: ProDownloadSpec
     public var sizeBytes: Int64?
     public var sourceID: String
@@ -38,6 +39,7 @@ public struct ProStoreAppItem: Identifiable, Codable, Hashable, Sendable {
         version: String,
         buildNumber: String? = nil,
         iconURL: URL? = nil,
+        itunesLookupURL: URL? = nil,
         downloadSpec: ProDownloadSpec,
         sizeBytes: Int64? = nil,
         sourceID: String,
@@ -51,6 +53,7 @@ public struct ProStoreAppItem: Identifiable, Codable, Hashable, Sendable {
         self.version = version
         self.buildNumber = buildNumber
         self.iconURL = iconURL
+        self.itunesLookupURL = itunesLookupURL
         self.downloadSpec = downloadSpec
         self.sizeBytes = sizeBytes
         self.sourceID = sourceID

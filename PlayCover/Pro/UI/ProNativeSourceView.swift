@@ -192,12 +192,12 @@ struct ProNativeSourceView: View {
 
     private func enqueueDownload(_ app: SourceAppsData) {
         guard let url = URL(string: app.link) else { return }
-        let isDirect = url.pathExtension.lowercased() == "ipa" || url.pathExtension.lowercased() == "zip"
         let item = ProStoreAppItem(
             bundleID: app.bundleID,
             name: app.name,
             version: app.version,
-            downloadSpec: isDirect ? .direct(url: url, headers: [:]) : .webPage(url: url, hint: title),
+            itunesLookupURL: URL(string: app.itunesLookup),
+            downloadSpec: .direct(url: url, headers: [:]),
             sourceID: "native.\(title)",
             sourceName: title
         )

@@ -32,6 +32,24 @@ actor ProAppStoreMetadataEnricher {
         }
     }
 
+    func lookup(itunesLookupURL: URL) async -> ProITunesMetadata? {
+        let key = "url:\(itunesLookupURL.absoluteString)"
+        if let existing = cache[key], Date().timeIntervalSince(existing.cachedAt) < ttl {
+            return existing
+        }
+        do {
+            let (data, _) = try await URLSession.shared.data(from: itunesLookupURL)
+            if let meta = parseITunesResponse(data: data).first {
+                cache[key] = meta
+                persistCache()
+                return meta
+            }
+        } catch {
+            return nil
+        }
+        return nil
+    }
+
     func lookup(bundleID: String, region: String = "cn") async -> ProITunesMetadata? {
         let key = "\(region):\(bundleID)"
         if let existing = cache[key], Date().timeIntervalSince(existing.cachedAt) < ttl {
@@ -143,7 +161,15 @@ struct ProJSONRepoProvider: ProSourceProvider {
             }
         }
 
-        // Format 2: AltStore / SideStore / PlayCover wrapped { name, apps: [...] }
+        // Format 2: PlayCover wrapped SourceJSON { name, data: [...] }
+        if let root = obj as? [String: Any], let dataArr = root["data"] as? [[String: Any]] {
+            let resolvedName = (root["name"] as? String) ?? sourceName
+            return dataArr.compactMap { dict in
+                parseEntry(dict, sourceID: sourceID, sourceName: resolvedName)
+            }
+        }
+
+        // Format 3: AltStore / SideStore wrapped { name, apps: [...] }
         if let root = obj as? [String: Any], let apps = root["apps"] as? [[String: Any]] {
             let resolvedName = (root["name"] as? String) ?? sourceName
             return apps.compactMap { dict in
@@ -170,15 +196,15 @@ struct ProJSONRepoProvider: ProSourceProvider {
         guard let url = URL(string: linkStr) else { return nil }
 
         let iconStr = (dict["iconURL"] as? String) ?? (dict["icon"] as? String)
+        let lookupStr = dict["itunesLookup"] as? String
         let size = (dict["size"] as? Int64) ?? (latestVersionDict?["size"] as? Int64)
         let notes = (dict["versionDescription"] as? String)
             ?? (dict["localizedDescription"] as? String)
             ?? (latestVersionDict?["localizedDescription"] as? String)
 
-        let isLikelyDirect = url.pathExtension.lowercased() == "ipa" || url.pathExtension.lowercased() == "zip"
-        let spec: ProDownloadSpec = isLikelyDirect
-            ? .direct(url: url, headers: [:])
-            : .webPage(url: url, hint: nil)
+        // All JSON repo download links are tried directly first (supporting 302 redirects & tokenized links);
+        // ProDownloadEngine automatically falls back to WebDownloadSniffer ONLY if the server returns text/html.
+        let spec: ProDownloadSpec = .direct(url: url, headers: [:])
 
         return ProStoreAppItem(
             bundleID: bundleID.isEmpty ? "unknown.\(name.hashValue)" : bundleID,
@@ -186,6 +212,7 @@ struct ProJSONRepoProvider: ProSourceProvider {
             version: version,
             buildNumber: build,
             iconURL: iconStr.flatMap(URL.init(string:)),
+            itunesLookupURL: lookupStr.flatMap(URL.init(string:)),
             downloadSpec: spec,
             sizeBytes: size,
             sourceID: sourceID,
@@ -549,13 +576,21 @@ final class ProSourceEngine: ObservableObject {
 
     private func enrichMissingMetadata() async {
         let region = selectedRegion
-        for idx in aggregatedApps.indices.prefix(30) {
+        for idx in aggregatedApps.indices.prefix(60) {
             if aggregatedApps[idx].iconURL != nil && aggregatedApps[idx].category != nil {
                 continue
             }
             let bid = aggregatedApps[idx].bundleID
             guard !bid.hasPrefix("rule."), !bid.hasPrefix("unknown.") else { continue }
-            if let meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region) {
+
+            var meta: ProITunesMetadata?
+            if let lookupURL = aggregatedApps[idx].variants.compactMap(\.itunesLookupURL).first {
+                meta = await ProAppStoreMetadataEnricher.shared.lookup(itunesLookupURL: lookupURL)
+            }
+            if meta == nil {
+                meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region)
+            }
+            if let meta {
                 if aggregatedApps[idx].iconURL == nil, let icon = meta.artworkUrl512 ?? meta.artworkUrl100 {
                     aggregatedApps[idx].iconURL = URL(string: icon)
                 }
