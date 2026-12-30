@@ -150,10 +150,11 @@ struct ProNativeSourceView: View {
                                         }
                                     }
                                     Spacer()
-                                    Button("下载安装") {
+                                    Button(ProDownloadEngine.shared.activeTask(bundleID: app.bundleID, version: app.version) == nil ? "下载安装" : "队列中") {
                                         enqueueDownload(app)
                                     }
                                     .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                                    .disabled(ProDownloadEngine.shared.activeTask(bundleID: app.bundleID, version: app.version) != nil)
                                 }
                                 .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
                             }
@@ -209,6 +210,7 @@ private struct ProNativeSourceGridCard: View {
     let app: SourceAppsData
     let sourceName: String
     let onDownload: () -> Void
+    @ObservedObject private var downloadEngine = ProDownloadEngine.shared
 
     var body: some View {
         VStack(spacing: 10) {
@@ -219,10 +221,11 @@ private struct ProNativeSourceGridCard: View {
                     .lineLimit(1)
                 ProGlassPill(text: "v\(app.version)", color: .blue)
             }
-            Button("下载安装") {
+            Button(downloadEngine.activeTask(bundleID: app.bundleID, version: app.version) == nil ? "下载安装" : "队列中") {
                 onDownload()
             }
             .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            .disabled(downloadEngine.activeTask(bundleID: app.bundleID, version: app.version) != nil)
         }
         .frame(maxWidth: .infinity)
         .proGlassCard(cornerRadius: 18, padding: 14, interactive: true)

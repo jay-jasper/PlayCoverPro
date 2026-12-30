@@ -157,6 +157,86 @@ public protocol ProSourceProvider: Sendable {
     func search(query: String) async throws -> [ProStoreAppItem]
 }
 
+public struct ProSourceHealth: Codable, Hashable, Sendable {
+    public var sourceID: String
+    public var displayName: String
+    public var appCount: Int
+    public var lastError: String?
+    public var lastCheckedAt: Date?
+
+    public var isOnline: Bool { lastError == nil }
+
+    public init(
+        sourceID: String,
+        displayName: String,
+        appCount: Int = 0,
+        lastError: String? = nil,
+        lastCheckedAt: Date? = nil
+    ) {
+        self.sourceID = sourceID
+        self.displayName = displayName
+        self.appCount = appCount
+        self.lastError = lastError
+        self.lastCheckedAt = lastCheckedAt
+    }
+}
+
+public enum ProSourceURL {
+    public static func normalize(_ raw: String) -> String? {
+        var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if !trimmed.lowercased().hasPrefix("http://") && !trimmed.lowercased().hasPrefix("https://") {
+            trimmed = "https://\(trimmed)"
+        }
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url.absoluteString
+    }
+
+    public static func looksLikePackageLink(_ raw: String) -> Bool {
+        guard let normalized = normalize(raw), let url = URL(string: normalized) else { return false }
+        let path = url.path.lowercased()
+        let absolute = normalized.lowercased()
+        return path.hasSuffix(".ipa")
+            || path.hasSuffix(".zip")
+            || absolute.contains(".ipa?")
+            || absolute.contains(".zip?")
+    }
+
+    public static func canonicalKey(_ raw: String) -> String {
+        (normalize(raw) ?? raw.trimmingCharacters(in: .whitespacesAndNewlines)).lowercased()
+    }
+}
+
+public enum ProRepoListCodec {
+    public static func decode(_ data: Data) throws -> [ProCustomRepo] {
+        try JSONDecoder().decode([ProCustomRepo].self, from: data)
+    }
+
+    public static func encode(_ repos: [ProCustomRepo]) throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(repos)
+    }
+
+    public static func merge(existing: [ProCustomRepo], incoming: [ProCustomRepo]) -> [ProCustomRepo] {
+        var result = existing
+        var seen = Set(existing.map { ProSourceURL.canonicalKey($0.url) })
+        for repo in incoming {
+            let key = ProSourceURL.canonicalKey(repo.url)
+            guard !key.isEmpty, !seen.contains(key) else { continue }
+            seen.insert(key)
+            result.append(repo)
+        }
+        return result
+    }
+}
+
 // MARK: - Semantic Version Comparison
 public struct ProSemVer: Comparable, Sendable {
     public let components: [Int]

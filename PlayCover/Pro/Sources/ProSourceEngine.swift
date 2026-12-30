@@ -381,7 +381,10 @@ final class ProSourceEngine: ObservableObject {
     @Published var isLoading = false
     @Published var offlineSources: [String: String] = [:]
     @Published var sourceAppCounts: [String: Int] = [:]
+    @Published var sourceHealth: [String: ProSourceHealth] = [:]
     @Published var selectedRegion: String = "cn"
+    @Published var lastRefreshAt: Date?
+    @Published var lastActionMessage: String?
 
     static let defaultGitHubReleaseRepos: [ProGitHubReleaseRepo] = [
         ProGitHubReleaseRepo(name: "Aidoku (开源漫画)", ownerRepo: "Aidoku/Aidoku", bundleID: "xyz.skitty.Aidoku", category: "Reading"),
@@ -415,6 +418,7 @@ final class ProSourceEngine: ObservableObject {
     private init() {
         loadCustomRepos()
         reloadRulesFromDisk()
+        loadSourceHealth()
     }
 
     func loadCustomRepos() {
@@ -429,12 +433,9 @@ final class ProSourceEngine: ObservableObject {
     }
 
     func restoreDefaultRepos() {
-        for repo in Self.defaultRecommendedRepos {
-            if !customRepos.contains(where: { $0.url == repo.url }) {
-                customRepos.append(repo)
-            }
-        }
+        customRepos = ProRepoListCodec.merge(existing: customRepos, incoming: Self.defaultRecommendedRepos)
         saveCustomRepos()
+        lastActionMessage = "已补齐推荐源"
         Task { await refreshAllSources() }
     }
 
@@ -444,6 +445,15 @@ final class ProSourceEngine: ObservableObject {
             saveCustomRepos()
             Task { await refreshAllSources() }
         }
+    }
+
+    func setAllCustomReposEnabled(_ enabled: Bool) {
+        for idx in customRepos.indices {
+            customRepos[idx].enabled = enabled
+        }
+        saveCustomRepos()
+        lastActionMessage = enabled ? "已启用全部 JSON 源" : "已停用全部 JSON 源"
+        Task { await refreshAllSources() }
     }
 
     var totalEnabledSourcesCount: Int {
@@ -459,17 +469,118 @@ final class ProSourceEngine: ObservableObject {
         }
     }
 
-    func addCustomRepo(name: String, url: String) {
-        let trimmed = url.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, !customRepos.contains(where: { $0.url == trimmed }) else { return }
-        customRepos.append(ProCustomRepo(name: name.isEmpty ? trimmed : name, url: trimmed))
+    @discardableResult
+    func addCustomRepo(name: String, url: String) -> String? {
+        guard let normalized = ProSourceURL.normalize(url) else {
+            lastActionMessage = "源地址无效，请填写 http(s) 链接"
+            return lastActionMessage
+        }
+        let key = ProSourceURL.canonicalKey(normalized)
+        if customRepos.contains(where: { ProSourceURL.canonicalKey($0.url) == key }) {
+            lastActionMessage = "该源已经在订阅列表中"
+            return lastActionMessage
+        }
+        let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        customRepos.append(ProCustomRepo(
+            name: resolvedName.isEmpty ? (URL(string: normalized)?.host ?? normalized) : resolvedName,
+            url: normalized
+        ))
         saveCustomRepos()
+        lastActionMessage = "已添加源"
         Task { await refreshAllSources() }
+        return nil
+    }
+
+    @discardableResult
+    func addCustomRepos(fromBulkText text: String) -> Int {
+        let lines = text.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var added = 0
+        for line in lines {
+            if addCustomRepoWithoutRefresh(name: "", url: line) {
+                added += 1
+            }
+        }
+        if added > 0 {
+            saveCustomRepos()
+            lastActionMessage = "已批量添加 \(added) 个源"
+            Task { await refreshAllSources() }
+        } else {
+            lastActionMessage = "没有可添加的新源"
+        }
+        return added
     }
 
     func removeCustomRepo(id: String) {
         customRepos.removeAll { $0.id == id }
         saveCustomRepos()
+        lastActionMessage = "已移除源"
+        Task { await refreshAllSources() }
+    }
+
+    func renameCustomRepo(id: String, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let idx = customRepos.firstIndex(where: { $0.id == id }) else { return }
+        customRepos[idx].name = trimmed
+        saveCustomRepos()
+    }
+
+    func exportCustomRepos(to url: URL) throws {
+        try ProRepoListCodec.encode(customRepos).write(to: url, options: .atomic)
+        lastActionMessage = "源列表已导出"
+    }
+
+    @discardableResult
+    func importCustomRepos(from url: URL) throws -> Int {
+        let incoming = try ProRepoListCodec.decode(Data(contentsOf: url))
+        let before = customRepos.count
+        customRepos = ProRepoListCodec.merge(existing: customRepos, incoming: incoming)
+        let added = customRepos.count - before
+        saveCustomRepos()
+        lastActionMessage = added > 0 ? "已导入 \(added) 个新源" : "导入完成，没有新增源"
+        Task { await refreshAllSources() }
+        return added
+    }
+
+    func toggleRule(id: String) {
+        guard let idx = rules.firstIndex(where: { $0.id == id }) else { return }
+        rules[idx].enabled.toggle()
+        saveRule(rules[idx])
+        Task { await refreshAllSources() }
+    }
+
+    func deleteRule(id: String) {
+        let url = ProPaths.sourceRulesDir.appendingPathComponent("\(id).json")
+        try? FileManager.default.removeItem(at: url)
+        reloadRulesFromDisk()
+        lastActionMessage = "已删除规则源"
+        Task { await refreshAllSources() }
+    }
+
+    private func addCustomRepoWithoutRefresh(name: String, url: String) -> Bool {
+        guard let normalized = ProSourceURL.normalize(url) else { return false }
+        let key = ProSourceURL.canonicalKey(normalized)
+        guard !customRepos.contains(where: { ProSourceURL.canonicalKey($0.url) == key }) else { return false }
+        let resolvedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        customRepos.append(ProCustomRepo(
+            name: resolvedName.isEmpty ? (URL(string: normalized)?.host ?? normalized) : resolvedName,
+            url: normalized
+        ))
+        return true
+    }
+
+    private func loadSourceHealth() {
+        if let data = try? Data(contentsOf: ProPaths.sourceHealthURL),
+           let decoded = try? JSONDecoder().decode([String: ProSourceHealth].self, from: data) {
+            sourceHealth = decoded
+        }
+    }
+
+    private func persistSourceHealth() {
+        if let data = try? JSONEncoder().encode(sourceHealth) {
+            try? data.write(to: ProPaths.sourceHealthURL, options: .atomic)
+        }
     }
 
     func reloadRulesFromDisk() {
@@ -530,31 +641,50 @@ final class ProSourceEngine: ObservableObject {
         var collected: [ProStoreAppItem] = []
         var errors: [String: String] = [:]
         var counts: [String: Int] = [:]
+        var health: [String: ProSourceHealth] = [:]
+        let checkedAt = Date()
 
-        await withTaskGroup(of: (String, Result<[ProStoreAppItem], Error>).self) { group in
+        await withTaskGroup(of: (String, String, Result<[ProStoreAppItem], Error>).self) { group in
             for provider in providers {
                 group.addTask {
                     do {
                         let items = try await provider.fetchCatalog()
-                        return (provider.displayName, .success(items))
+                        return (provider.id, provider.displayName, .success(items))
                     } catch {
-                        return (provider.displayName, .failure(error))
+                        return (provider.id, provider.displayName, .failure(error))
                     }
                 }
             }
-            for await (name, result) in group {
+            for await (id, name, result) in group {
                 switch result {
                 case .success(let items):
                     collected.append(contentsOf: items)
                     counts[name] = items.count
+                    health[id] = ProSourceHealth(
+                        sourceID: id,
+                        displayName: name,
+                        appCount: items.count,
+                        lastError: nil,
+                        lastCheckedAt: checkedAt
+                    )
                 case .failure(let err):
                     errors[name] = err.localizedDescription
+                    health[id] = ProSourceHealth(
+                        sourceID: id,
+                        displayName: name,
+                        appCount: 0,
+                        lastError: err.localizedDescription,
+                        lastCheckedAt: checkedAt
+                    )
                 }
             }
         }
 
         offlineSources = errors
         sourceAppCounts = counts
+        sourceHealth = health
+        persistSourceHealth()
+        lastRefreshAt = checkedAt
         aggregatedApps = Self.aggregate(items: collected)
         isLoading = false
 

@@ -19,6 +19,7 @@ struct ProStoreView: View {
     @State private var newRepoName = ""
     @State private var newRepoURL = ""
     @State private var selectedApp: ProAggregatedApp?
+    @State private var directURLText = ""
 
     private let regions = ["cn", "us", "hk", "jp"]
 
@@ -54,7 +55,7 @@ struct ProStoreView: View {
                         ProGlassHeader(
                             icon: "sparkles.rectangle.stack.fill",
                             title: "多源聚合商店",
-                            subtitle: "已索引 \(sourceEngine.aggregatedApps.count) 款应用 · \(sourceEngine.totalEnabledSourcesCount) 个已启用源"
+                            subtitle: storeSubtitle
                         )
                         Spacer()
 
@@ -130,6 +131,28 @@ struct ProStoreView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(.thinMaterial)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
+                    )
+
+                    HStack(spacing: 8) {
+                        Image(systemName: "link")
+                            .foregroundColor(.secondary)
+                        TextField("粘贴 IPA / ZIP 直链，回车一键下载安装", text: $directURLText)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                            .onSubmit { enqueueDirectURL() }
+                        Button("下载安装") { enqueueDirectURL() }
+                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                            .disabled(directURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
                     .background(
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .fill(.thinMaterial)
@@ -259,7 +282,7 @@ struct ProStoreView: View {
                         }
                         Text("尚未配置聚合包源")
                             .font(.title3.weight(.semibold))
-                        Text("点击「添加 JSON 源」订阅 PlayCover / AltStore 兼容源，或直接导入本地 .ipa，也可在上方搜索框输入关键词回车查询多区 App Store 元数据。")
+                        Text("点「管理源」订阅 JSON 源，或粘贴直链 / 导入本地 .ipa。商店卡片可一键下载安装。")
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .multilineTextAlignment(.center)
@@ -376,6 +399,23 @@ struct ProStoreView: View {
         }
     }
 
+    private var storeSubtitle: String {
+        var parts = [
+            "已索引 \(sourceEngine.aggregatedApps.count) 款应用",
+            "\(sourceEngine.totalEnabledSourcesCount) 个已启用源"
+        ]
+        if let refreshed = sourceEngine.lastRefreshAt {
+            parts.append("更新于 \(refreshed.formatted(date: .omitted, time: .shortened))")
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func enqueueDirectURL() {
+        if downloadEngine.enqueueDirectURL(directURLText) == nil {
+            directURLText = ""
+        }
+    }
+
     private func importLocalIPA() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "ipa") ?? .data]
@@ -398,6 +438,16 @@ private struct ProStoreAppCard: View {
     let app: ProAggregatedApp
     let onInstall: (ProStoreAppItem) -> Void
     let onDetails: () -> Void
+    @ObservedObject private var downloadEngine = ProDownloadEngine.shared
+    @ObservedObject private var appsVM = AppsVM.shared
+
+    private var installedApp: PlayApp? {
+        appsVM.apps.first { $0.info.bundleIdentifier == app.bundleID }
+    }
+
+    private var activeTask: ProDownloadTaskItem? {
+        downloadEngine.activeTask(for: app.bundleID)
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -448,10 +498,14 @@ private struct ProStoreAppCard: View {
             Spacer()
 
             VStack(spacing: 6) {
-                Button("安装") {
-                    onInstall(app.recommendedVariant)
+                if let task = activeTask {
+                    ProLiveTaskButton(task: task)
+                } else {
+                    Button(installButtonTitle) {
+                        onInstall(app.recommendedVariant)
+                    }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
-                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
 
                 if app.variants.count > 1 {
                     Button("切换源") {
@@ -463,6 +517,47 @@ private struct ProStoreAppCard: View {
         }
         .proGlassCard(cornerRadius: 16, padding: 13, interactive: true)
         .onTapGesture { onDetails() }
+    }
+
+    private var installButtonTitle: String {
+        if let installed = installedApp {
+            if ProSemVer.isVersion(app.latestVersion, newerThan: installed.info.bundleVersion) {
+                return "更新"
+            }
+            return "重装"
+        }
+        return "安装"
+    }
+}
+
+private struct ProLiveTaskButton: View {
+    @ObservedObject var task: ProDownloadTaskItem
+
+    var body: some View {
+        Button(label) {
+            if task.status == .downloading {
+                ProDownloadEngine.shared.pause(task)
+            } else if task.status == .paused || task.status == .failed {
+                ProDownloadEngine.shared.resume(task)
+            }
+        }
+        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+    }
+
+    private var label: String {
+        switch task.status {
+        case .queued: return "排队中"
+        case .sniffing: return "嗅探中"
+        case .downloading:
+            if task.totalBytes > 0 {
+                return "\(Int(task.progress * 100))%"
+            }
+            return ByteCountFormatter.string(fromByteCount: max(0, task.completedBytes), countStyle: .file)
+        case .paused: return "继续"
+        case .extracting: return "安装中"
+        case .completed: return "已下载"
+        case .failed: return "重试"
+        }
     }
 }
 
@@ -528,11 +623,13 @@ private struct ProStoreAppDetailSheet: View {
 
 private struct ProSourceManagerSheet: View {
     @ObservedObject var sourceEngine = ProSourceEngine.shared
+    @ObservedObject var storeVM = StoreVM.shared
     @Binding var newRepoName: String
     @Binding var newRepoURL: String
     @Binding var isPresented: Bool
     @State private var bulkURLsText = ""
     @State private var showBulkImport = false
+    @State private var managerMessage: String?
 
     var body: some View {
         ProGlassCanvas {
@@ -541,7 +638,7 @@ private struct ProSourceManagerSheet: View {
                     ProGlassHeader(
                         icon: "globe.badge.chevron.backward",
                         title: "多源订阅管理",
-                        subtitle: "支持 PlayCover / AltStore JSON 源、批量导入与外置热重载规则"
+                        subtitle: "统一管理 JSON 源、原生源与规则源，支持导入导出和健康状态"
                     )
                     Spacer()
                     Button(showBulkImport ? "收起批量" : "批量导入") {
@@ -552,33 +649,52 @@ private struct ProSourceManagerSheet: View {
                         sourceEngine.restoreDefaultRepos()
                     }
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("打开规则目录") {
-                        NSWorkspace.shared.open(ProPaths.sourceRulesDir)
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     Button("完成") { isPresented = false }
                         .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
 
+                HStack(spacing: 8) {
+                    Button("全部启用") { sourceEngine.setAllCustomReposEnabled(true) }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Button("全部停用") { sourceEngine.setAllCustomReposEnabled(false) }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Button("导出源列表") { exportRepos() }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Button("导入源列表") { importRepos() }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Button("打开规则目录") {
+                        NSWorkspace.shared.open(ProPaths.sourceRulesDir)
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    Spacer()
+                    Button("立即刷新") {
+                        sourceEngine.reloadRulesFromDisk()
+                        Task { await sourceEngine.refreshAllSources() }
+                    }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    .disabled(sourceEngine.isLoading)
+                }
+
+                if let message = managerMessage ?? sourceEngine.lastActionMessage {
+                    Text(message)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+
                 if showBulkImport {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("每行粘贴一个 JSON 源地址（支持一次导入多个源）：")
+                        Text("每行粘贴一个 JSON 源地址，支持省略 https:// ：")
                             .font(.caption)
                             .foregroundColor(.secondary)
                         TextEditor(text: $bulkURLsText)
                             .font(.system(.caption, design: .monospaced))
                             .frame(height: 82)
-                            .cornerRadius(8)
+                            .clipShape(.rect(cornerRadius: 8))
                         HStack {
                             Spacer()
                             Button("全部添加并刷新") {
-                                let lines = bulkURLsText.components(separatedBy: .newlines)
-                                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                                    .filter { $0.hasPrefix("http://") || $0.hasPrefix("https://") }
-                                for line in lines {
-                                    let host = URL(string: line)?.host ?? line
-                                    sourceEngine.addCustomRepo(name: host, url: line)
-                                }
+                                let added = sourceEngine.addCustomRepos(fromBulkText: bulkURLsText)
+                                managerMessage = "已添加 \(added) 个源"
                                 bulkURLsText = ""
                                 showBulkImport = false
                             }
@@ -595,9 +711,13 @@ private struct ProSourceManagerSheet: View {
                     TextField("JSON 源地址 (https://.../repo.json)", text: $newRepoURL)
                         .textFieldStyle(.roundedBorder)
                     Button("添加订阅") {
-                        sourceEngine.addCustomRepo(name: newRepoName, url: newRepoURL)
-                        newRepoName = ""
-                        newRepoURL = ""
+                        if let error = sourceEngine.addCustomRepo(name: newRepoName, url: newRepoURL) {
+                            managerMessage = error
+                        } else {
+                            newRepoName = ""
+                            newRepoURL = ""
+                            managerMessage = sourceEngine.lastActionMessage
+                        }
                     }
                     .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                     .disabled(newRepoURL.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -617,28 +737,44 @@ private struct ProSourceManagerSheet: View {
                                 .proGlassCard(cornerRadius: 12, padding: 12)
                         } else {
                             ForEach(sourceEngine.customRepos) { repo in
-                                HStack {
-                                    Toggle("", isOn: Binding(
-                                        get: { repo.enabled },
-                                        set: { _ in sourceEngine.toggleCustomRepo(id: repo.id) }
-                                    ))
-                                    .labelsHidden()
-                                    .toggleStyle(.switch)
-                                    .controlSize(.small)
+                                sourceRow(
+                                    title: repo.name,
+                                    subtitle: repo.url,
+                                    enabled: repo.enabled,
+                                    health: sourceEngine.sourceHealth[repo.id],
+                                    onToggle: { sourceEngine.toggleCustomRepo(id: repo.id) },
+                                    onDelete: { sourceEngine.removeCustomRepo(id: repo.id) }
+                                )
+                            }
+                        }
 
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(repo.name).font(.subheadline.weight(.semibold))
-                                        Text(repo.url).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                        Text("原生 IPA 源 (\(storeVM.sourcesList.count))")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.secondary)
+                            .padding(.top, 4)
+
+                        if storeVM.sourcesList.isEmpty {
+                            Text("侧边栏「IPA 资源库」添加的原生源会同步显示在这里。")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .proGlassCard(cornerRadius: 12, padding: 12)
+                        } else {
+                            ForEach(storeVM.sourcesList) { source in
+                                sourceRow(
+                                    title: URL(string: source.source)?.host ?? source.source,
+                                    subtitle: source.source,
+                                    enabled: source.isEnabled,
+                                    health: sourceEngine.sourceHealth[source.id.uuidString],
+                                    onToggle: {
+                                        storeVM.enableSourceToggle(source: source, value: !source.isEnabled)
+                                        Task { await sourceEngine.refreshAllSources() }
+                                    },
+                                    onDelete: {
+                                        var ids: Set<UUID> = [source.id]
+                                        storeVM.deleteSource(&ids)
+                                        Task { await sourceEngine.refreshAllSources() }
                                     }
-                                    Spacer()
-                                    Button {
-                                        sourceEngine.removeCustomRepo(id: repo.id)
-                                    } label: {
-                                        Image(systemName: "trash")
-                                    }
-                                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
-                                }
-                                .proGlassCard(cornerRadius: 12, padding: 10)
+                                )
                             }
                         }
 
@@ -655,15 +791,30 @@ private struct ProSourceManagerSheet: View {
                         } else {
                             ForEach(sourceEngine.rules) { rule in
                                 HStack {
+                                    Toggle("", isOn: Binding(
+                                        get: { rule.enabled },
+                                        set: { _ in sourceEngine.toggleRule(id: rule.id) }
+                                    ))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(rule.name).font(.subheadline.weight(.semibold))
                                         Text(rule.listURL).font(.caption2).foregroundColor(.secondary).lineLimit(1)
                                     }
                                     Spacer()
+                                    healthPills(sourceEngine.sourceHealth[rule.id])
                                     ProGlassPill(
                                         text: rule.isDirectDownload ? "直链" : "网页嗅探",
                                         color: rule.isDirectDownload ? .green : .purple
                                     )
+                                    Button {
+                                        sourceEngine.deleteRule(id: rule.id)
+                                    } label: {
+                                        Image(systemName: "trash")
+                                    }
+                                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
                                 }
                                 .proGlassCard(cornerRadius: 12, padding: 10)
                             }
@@ -673,6 +824,80 @@ private struct ProSourceManagerSheet: View {
             }
             .padding(18)
         }
-        .frame(width: 640, height: 470)
+        .frame(width: 760, height: 620)
+    }
+
+    private func sourceRow(
+        title: String,
+        subtitle: String,
+        enabled: Bool,
+        health: ProSourceHealth?,
+        onToggle: @escaping () -> Void,
+        onDelete: @escaping () -> Void
+    ) -> some View {
+        HStack {
+            Toggle("", isOn: Binding(
+                get: { enabled },
+                set: { _ in onToggle() }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold))
+                Text(subtitle).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+            }
+            Spacer()
+            healthPills(health)
+            Button(action: onDelete) {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
+        }
+        .proGlassCard(cornerRadius: 12, padding: 10)
+    }
+
+    @ViewBuilder
+    private func healthPills(_ health: ProSourceHealth?) -> some View {
+        if let health {
+            if health.isOnline {
+                ProGlassPill(text: "\(health.appCount) 款", color: .green)
+            } else {
+                ProGlassPill(text: "离线", color: .orange)
+            }
+        } else {
+            ProGlassPill(text: "未检测", color: .secondary)
+        }
+    }
+
+    private func exportRepos() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "playcover-sources.json"
+        panel.prompt = "导出"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                try sourceEngine.exportCustomRepos(to: url)
+                managerMessage = sourceEngine.lastActionMessage
+            } catch {
+                managerMessage = "导出失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func importRepos() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        panel.prompt = "导入"
+        if panel.runModal() == .OK, let url = panel.url {
+            do {
+                let added = try sourceEngine.importCustomRepos(from: url)
+                managerMessage = "已导入 \(added) 个新源"
+            } catch {
+                managerMessage = "导入失败：\(error.localizedDescription)"
+            }
+        }
     }
 }

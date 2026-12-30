@@ -42,6 +42,14 @@ enum ProPaths {
         rootDir.appendingPathComponent("itunes_metadata_cache.json")
     }
 
+    static var downloadQueueURL: URL {
+        rootDir.appendingPathComponent("download_queue.json")
+    }
+
+    static var sourceHealthURL: URL {
+        rootDir.appendingPathComponent("source_health.json")
+    }
+
     private static func ensureDir(_ url: URL) -> URL {
         if !FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)

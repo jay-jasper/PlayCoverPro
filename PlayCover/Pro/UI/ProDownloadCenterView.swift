@@ -8,9 +8,18 @@ import SwiftUI
 
 struct ProDownloadCenterView: View {
     @ObservedObject var engine = ProDownloadEngine.shared
+    @State private var directURLText = ""
 
     private var activeCount: Int {
-        engine.tasks.filter { $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting }.count
+        engine.tasks.filter { $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting || $0.status == .queued }.count
+    }
+
+    private var failedCount: Int {
+        engine.tasks.filter { $0.status == .failed }.count
+    }
+
+    private var pausedCount: Int {
+        engine.tasks.filter { $0.status == .paused }.count
     }
 
     private var totalSpeed: Int64 {
@@ -24,7 +33,7 @@ struct ProDownloadCenterView: View {
                     ProGlassHeader(
                         icon: "arrow.down.circle.fill",
                         title: "高速下载中心",
-                        subtitle: "HTTP Range 多分片断点续传 · 自动解包校验",
+                        subtitle: "最多 \(ProDownloadEngine.maxConcurrentDownloads) 路并发 · 断点续传 · 自动解包安装",
                         gradient: [
                             Color(red: 0.10, green: 0.72, blue: 0.92),
                             Color(red: 0.28, green: 0.46, blue: 0.98)
@@ -41,7 +50,31 @@ struct ProDownloadCenterView: View {
                     }
 
                     Button {
-                        engine.tasks.removeAll { $0.status == .completed }
+                        engine.pauseAll()
+                    } label: {
+                        Label("全部暂停", systemImage: "pause.fill")
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    .disabled(activeCount == 0)
+
+                    Button {
+                        engine.resumeAll()
+                    } label: {
+                        Label("全部继续", systemImage: "play.fill")
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    .disabled(pausedCount == 0 && failedCount == 0)
+
+                    Button {
+                        engine.retryFailed()
+                    } label: {
+                        Label("重试失败", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    .disabled(failedCount == 0)
+
+                    Button {
+                        engine.clearCompleted()
                     } label: {
                         Label("清理已完成", systemImage: "sparkles")
                     }
@@ -53,6 +86,18 @@ struct ProDownloadCenterView: View {
                         Label("打开目录", systemImage: "folder")
                     }
                     .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                }
+                .proGlassCard(cornerRadius: 18, padding: 16)
+
+                HStack(spacing: 8) {
+                    Image(systemName: "link")
+                        .foregroundColor(.secondary)
+                    TextField("粘贴 IPA / ZIP 直链，回车一键下载安装", text: $directURLText)
+                        .textFieldStyle(.plain)
+                        .onSubmit { enqueueDirectURL() }
+                    Button("下载安装") { enqueueDirectURL() }
+                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                        .disabled(directURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
 
@@ -90,6 +135,12 @@ struct ProDownloadCenterView: View {
             }
         .sheet(item: $engine.activeSnifferTask) { task in
             ProWebDownloadSnifferSheet(taskItem: task)
+        }
+    }
+
+    private func enqueueDirectURL() {
+        if engine.enqueueDirectURL(directURLText) == nil {
+            directURLText = ""
         }
     }
 }
@@ -159,7 +210,7 @@ private struct ProDownloadRow: View {
         switch task.status {
         case .queued: return "排队中"
         case .sniffing: return "网页嗅探中"
-        case .downloading: return "分片下载中"
+        case .downloading: return "下载中"
         case .paused: return "已暂停"
         case .extracting: return "解包校验中"
         case .completed: return "已完成"
