@@ -434,7 +434,14 @@ class AKPlugin: NSObject, Plugin {
 
     func hideMainWindow() {
         if let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first {
-            window.orderOut(nil)
+            if window.styleMask.contains(.fullScreen) {
+                window.toggleFullScreen(nil)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                    window.orderOut(nil)
+                }
+            } else {
+                window.orderOut(nil)
+            }
         }
     }
 

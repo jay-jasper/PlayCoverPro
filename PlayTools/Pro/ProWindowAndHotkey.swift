@@ -92,7 +92,13 @@ final class ProWindowAndHotkey {
                 return true
             }
 
-            // Cmd + W -> Hide window instead of terminating process
+            // Cmd + Q -> Always terminate cleanly (even in macOS fullscreen or when game captures input)
+            if hasCmd && !hasShift && lower == "q" {
+                AKInterface.shared?.terminateApplication()
+                return true
+            }
+
+            // Cmd + W -> Hide window instead of terminating process (exit fullscreen first if needed)
             if hasCmd && !hasShift && lower == "w" && self.config.cmdWHidesWindow {
                 AKInterface.shared?.hideMainWindow()
                 return true
