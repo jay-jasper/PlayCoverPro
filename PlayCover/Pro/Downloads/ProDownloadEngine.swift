@@ -60,7 +60,8 @@ enum ProArchiveExtractor {
             )
         }
 
-        let listOut = try runProcess("/usr/bin/unzip", args: ["-Z1", downloadedURL.path])
+        // Fast pattern match for Payload/*.app/Info.plist (avoids listing 10,000+ game assets)
+        let listOut = (try? runProcess("/usr/bin/unzip", args: ["-Z1", downloadedURL.path, "Payload/*.app/Info.plist"])) ?? ""
         if listOut.contains("Payload/") && listOut.contains(".app/Info.plist") {
             let finalIPA = workDir.appendingPathComponent(downloadedURL.deletingPathExtension().lastPathComponent + ".ipa")
             if finalIPA != downloadedURL {
@@ -99,8 +100,9 @@ enum ProArchiveExtractor {
         proc.standardOutput = pipe
         proc.standardError = pipe
         try proc.run()
-        proc.waitUntilExit()
+        // Always drain pipe BEFORE waitUntilExit to prevent 64 KB pipe buffer deadlock
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
         let output = String(data: data, encoding: .utf8) ?? ""
         if proc.terminationStatus != 0 {
             throw NSError(domain: "ProArchiveExtractor", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: output])
