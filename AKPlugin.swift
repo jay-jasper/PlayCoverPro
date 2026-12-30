@@ -325,6 +325,15 @@ class AKPlugin: NSObject, Plugin {
         guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first else {
             return
         }
+        // Exit macOS fullscreen first so resizing never leaves giant black fullscreen letterbox bars
+        if window.styleMask.contains(.fullScreen) {
+            window.toggleFullScreen(nil)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+                self?.setWindowAspectPreset(width: width, height: height, freeResize: freeResize)
+            }
+            return
+        }
+
         window.styleMask.insert(.resizable)
         if freeResize {
             window.contentAspectRatio = NSSize(width: 0, height: 0)
