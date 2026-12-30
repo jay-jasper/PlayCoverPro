@@ -24,8 +24,17 @@ final class ProCloneEngine: ObservableObject {
     @Published var clones: [ProCloneRecord] = []
     @Published var lastError: String?
 
+    /// Bundle IDs of clones currently being assembled. They are not in `clones` yet.
+    private var reservedCloneIDs: Set<String> = []
+
     private init() {
         loadRegistry()
+        // Clones made by earlier versions have no entitlements file of their own
+        for record in clones where !FileManager.default.fileExists(
+            atPath: Self.entitlementsURL(for: record.cloneBundleID).path
+        ) {
+            Self.storeEntitlements(for: record)
+        }
     }
 
     func loadRegistry() {
@@ -46,11 +55,62 @@ final class ProCloneEngine: ObservableObject {
             .sorted { $0.cloneIndex < $1.cloneIndex }
     }
 
+    /// Skips indices that are registered, being assembled, or present on disk without a record, so a
+    /// new clone never replaces an existing bundle.
     func nextCloneIndex(for originalBundleID: String) -> Int {
         let used = Set(clones(forOriginal: originalBundleID).map(\.cloneIndex))
         var idx = 2
-        while used.contains(idx) { idx += 1 }
+        while used.contains(idx)
+                || reservedCloneIDs.contains(Self.cloneBundleID(for: originalBundleID, index: idx))
+                || FileManager.default.fileExists(
+                    atPath: Self.cloneAppURL(for: Self.cloneBundleID(for: originalBundleID, index: idx)).path
+                ) {
+            idx += 1
+        }
         return idx
+    }
+
+    private static func cloneBundleID(for originalBundleID: String, index: Int) -> String {
+        "\(originalBundleID).pcclone.\(index)"
+    }
+
+    private static func cloneAppURL(for cloneBundleID: String) -> URL {
+        AppsVM.appDirectory
+            .appendingEscapedPathComponent(cloneBundleID)
+            .appendingPathExtension("app")
+    }
+
+    /// Drops records of clones uninstalled elsewhere. Otherwise the next upgrade of the original would
+    /// bring the deleted clone back.
+    func pruneMissingClones() {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: AppsVM.appDirectory.path) else { return }
+        let existing = clones.filter { fm.fileExists(atPath: $0.appPath) }
+        guard existing.count != clones.count else { return }
+        clones = existing
+        saveRegistry()
+    }
+
+    private static func entitlementsURL(for bundleID: String) -> URL {
+        Entitlements.playCoverEntitlementsDir
+            .appendingPathComponent(bundleID)
+            .appendingPathExtension("plist")
+    }
+
+    /// Launching re-signs the app from this file (see `Entitlements.composeEntitlements`), so the isolated
+    /// App Group and keychain groups have to be stored here. Signing the bundle with them is not enough.
+    private static func storeEntitlements(for record: ProCloneRecord) {
+        guard let original = try? [String: Any].read(entitlementsURL(for: record.originalBundleID)) else { return }
+        let isolated = ProBundleRewriter.rewriteEntitlements(original, cloneSuffix: ".pcclone.\(record.cloneIndex)")
+        do {
+            try isolated.store(entitlementsURL(for: record.cloneBundleID))
+        } catch {
+            Log.shared.error(error)
+        }
+    }
+
+    private static func isRunning(_ bundleID: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 
     // MARK: - Create Isolated Multi-Instance Clone
@@ -58,26 +118,22 @@ final class ProCloneEngine: ObservableObject {
     func createClone(from app: PlayApp, stripPlugIns: Bool = true) async throws -> ProCloneRecord {
         let origBID = app.info.bundleIdentifier
         let index = nextCloneIndex(for: origBID)
-        let suffix = ".pcclone.\(index)"
-        let cloneBID = "\(origBID)\(suffix)"
+        let cloneBID = Self.cloneBundleID(for: origBID, index: index)
         let displayName = "\(app.name) #\(index)"
+        let destURL = Self.cloneAppURL(for: cloneBID)
+        let sourceURL = app.url
 
-        let destURL = AppsVM.appDirectory
-            .appendingEscapedPathComponent(cloneBID)
-            .appendingPathExtension("app")
+        reservedCloneIDs.insert(cloneBID)
+        defer { reservedCloneIDs.remove(cloneBID) }
 
         let containerURL = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Containers/\(cloneBID)")
 
         let fm = FileManager.default
-        if fm.fileExists(atPath: destURL.path) {
-            try fm.removeItem(at: destURL)
-        }
-
         do {
             try await Task.detached(priority: .userInitiated) {
                 try Self.assembleCloneBundle(
-                    sourceAppURL: app.url,
+                    sourceAppURL: sourceURL,
                     destAppURL: destURL,
                     originalBundleID: origBID,
                     cloneBundleID: cloneBID,
@@ -98,6 +154,7 @@ final class ProCloneEngine: ObservableObject {
             )
             clones.append(record)
             saveRegistry()
+            Self.storeEntitlements(for: record)
 
             // Mirror preset to clone
             let clonedApp = PlayApp(appUrl: destURL)
@@ -114,9 +171,17 @@ final class ProCloneEngine: ObservableObject {
     }
 
     // MARK: - Upgrade All Linked Clones Preserving Isolated Containers
-    func upgradeLinkedClones(forOriginal originalBundleID: String, sourceAppURL: URL) async {
+    /// Returns one message per clone that could not be upgraded. Those clones keep their old version.
+    @discardableResult
+    func upgradeLinkedClones(forOriginal originalBundleID: String, sourceAppURL: URL) async -> [String] {
+        pruneMissingClones()
+        var failures: [String] = []
         let linked = clones(forOriginal: originalBundleID)
         for record in linked {
+            guard !Self.isRunning(record.cloneBundleID) else {
+                failures.append("\(record.displayName): 正在运行，请退出后重试")
+                continue
+            }
             let destURL = URL(fileURLWithPath: record.appPath)
             let tmpURL = AppsVM.appDirectory.appendingPathComponent("\(record.cloneBundleID).upgrading.app")
             let fm = FileManager.default
@@ -133,17 +198,22 @@ final class ProCloneEngine: ObservableObject {
                         stripPlugIns: true
                     )
                 }.value
-                if fm.fileExists(atPath: destURL.path) {
-                    try fm.removeItem(at: destURL)
+                // Deleted while the new bundle was being assembled: do not resurrect it
+                guard fm.fileExists(atPath: destURL.path) else {
+                    try? fm.removeItem(at: tmpURL)
+                    continue
                 }
-                try fm.moveItem(at: tmpURL, to: destURL)
+                try ProFileSwap.replace(destURL, with: tmpURL)
+                Self.storeEntitlements(for: record)
                 let upgradedClone = PlayApp(appUrl: destURL)
                 ProPresetEngine.shared.applyPresetIfNeeded(for: upgradedClone, isUpgrade: true)
             } catch {
                 try? fm.removeItem(at: tmpURL)
-                lastError = "多开副本 \(record.displayName) 同步升级失败: \(error.localizedDescription)"
+                failures.append("\(record.displayName): \(error.localizedDescription)")
             }
         }
+        lastError = failures.isEmpty ? nil : "多开副本同步升级失败: " + failures.joined(separator: "；")
+        return failures
     }
 
     // MARK: - Clone Management Utilities
@@ -159,81 +229,57 @@ final class ProCloneEngine: ObservableObject {
         }
     }
 
-    func clearCacheKeepingLogin(for bundleID: String) {
+    /// Returns the message to show to the user.
+    func clearCacheKeepingLogin(for bundleID: String, name: String) async -> String {
+        // Deleting tmp files under a running app can break it
+        guard !Self.isRunning(bundleID) else {
+            return "\(name) 正在运行，请退出后再清理缓存"
+        }
         let base = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Containers/\(bundleID)/Data")
         let cacheDirs = [
             base.appendingPathComponent("Library/Caches"),
             base.appendingPathComponent("tmp")
         ]
-        for dir in cacheDirs {
-            if let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
-                for item in items {
-                    try? FileManager.default.removeItem(at: item)
+        // Caches can hold tens of thousands of files; do not block the UI
+        await Task.detached(priority: .userInitiated) {
+            for dir in cacheDirs {
+                if let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+                    for item in items {
+                        try? FileManager.default.removeItem(at: item)
+                    }
                 }
             }
-        }
+        }.value
+        return "已清理 \(name) 缓存（保留登录态）"
     }
 
     func deleteClone(_ record: ProCloneRecord, removeContainer: Bool) {
-        let fm = FileManager.default
-        try? fm.removeItem(atPath: record.appPath)
-        if removeContainer {
-            try? fm.removeItem(atPath: record.containerPath)
+        guard !Self.isRunning(record.cloneBundleID) else {
+            lastError = "\(record.displayName) 正在运行，请退出后再删除"
+            return
         }
+        let fm = FileManager.default
+        do {
+            if fm.fileExists(atPath: record.appPath) {
+                try fm.removeItem(atPath: record.appPath)
+            }
+            if removeContainer, fm.fileExists(atPath: record.containerPath) {
+                try fm.removeItem(atPath: record.containerPath)
+            }
+            lastError = nil
+        } catch {
+            lastError = "删除 \(record.displayName) 未完成: \(error.localizedDescription)"
+            // Keep the record while the bundle still exists, so the deletion can be retried
+            if fm.fileExists(atPath: record.appPath) { return }
+        }
+        try? fm.removeItem(at: Self.entitlementsURL(for: record.cloneBundleID))
         clones.removeAll { $0.cloneBundleID == record.cloneBundleID }
         saveRegistry()
         AppsVM.shared.fetchApps()
     }
 
-    // MARK: - Pure Testable Assembly & Rewriting Helpers
-    nonisolated static func rewriteEntitlementsDictionary(
-        _ original: [String: Any],
-        cloneSuffix: String
-    ) -> [String: Any] {
-        var updated = original
-
-        if let appGroups = original["com.apple.security.application-groups"] as? [String] {
-            updated["com.apple.security.application-groups"] = appGroups.map { group in
-                group.hasSuffix(cloneSuffix) ? group : "\(group)\(cloneSuffix)"
-            }
-        }
-
-        if let keychainGroups = original["keychain-access-groups"] as? [String] {
-            updated["keychain-access-groups"] = keychainGroups.map { group in
-                group.hasSuffix(cloneSuffix) ? group : "\(group)\(cloneSuffix)"
-            }
-        }
-
-        if let appID = original["application-identifier"] as? String {
-            updated["application-identifier"] = appID.hasSuffix(cloneSuffix) ? appID : "\(appID)\(cloneSuffix)"
-        }
-
-        return updated
-    }
-
-    nonisolated static func rewriteInfoPlist(
-        at infoPlistURL: URL,
-        cloneBundleID: String,
-        displayName: String
-    ) throws {
-        let data = try Data(contentsOf: infoPlistURL)
-        guard var plist = try PropertyListSerialization.propertyList(
-            from: data,
-            options: .mutableContainersAndLeaves,
-            format: nil
-        ) as? [String: Any] else {
-            throw NSError(domain: "ProCloneEngine", code: 2001, userInfo: [NSLocalizedDescriptionKey: "无法读取 Info.plist"])
-        }
-
-        plist["CFBundleIdentifier"] = cloneBundleID
-        plist["CFBundleDisplayName"] = displayName
-        plist["CFBundleName"] = displayName
-
-        let outData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        try outData.write(to: infoPlistURL, options: .atomic)
-    }
-
+    // MARK: - Bundle Assembly
     private nonisolated static func assembleCloneBundle(
         sourceAppURL: URL,
         destAppURL: URL,
@@ -248,7 +294,7 @@ final class ProCloneEngine: ObservableObject {
 
         // 1. Rewrite Info.plist
         let infoURL = destAppURL.appendingPathComponent("Info.plist")
-        try rewriteInfoPlist(at: infoURL, cloneBundleID: cloneBundleID, displayName: displayName)
+        try ProBundleRewriter.rewriteInfoPlist(at: infoURL, cloneBundleID: cloneBundleID, displayName: displayName)
 
         // 2. Strip incompatible appex/Watch bundles (preserve AKInterface.bundle!)
         if stripPlugIns {
@@ -283,7 +329,7 @@ final class ProCloneEngine: ObservableObject {
            let parsed = try? PropertyListSerialization.propertyList(from: xmlData, format: nil) as? [String: Any] {
             entsDict = parsed
         }
-        let rewrittenEnts = rewriteEntitlementsDictionary(entsDict, cloneSuffix: suffix)
+        let rewrittenEnts = ProBundleRewriter.rewriteEntitlements(entsDict, cloneSuffix: suffix)
 
         let tmpEntsURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("pcclone_ents_\(UUID().uuidString).plist")
@@ -299,9 +345,11 @@ final class ProCloneEngine: ObservableObject {
         let pipe = Pipe()
         proc.standardError = pipe
         try proc.run()
+        // Drain before waiting: --deep reports every nested bundle and can fill the pipe buffer
+        let errData = pipe.fileHandleForReading.readDataToEndOfFile()
         proc.waitUntilExit()
         if proc.terminationStatus != 0 {
-            let errText = String(data: pipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "codesign failed"
+            let errText = String(data: errData, encoding: .utf8) ?? "codesign failed"
             throw NSError(domain: "ProCloneEngine", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: errText])
         }
     }

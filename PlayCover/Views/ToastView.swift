@@ -28,7 +28,7 @@ struct ToastView: View {
                         Spacer(minLength: 8)
                     }
                     .frame(maxWidth: 460)
-                    .proGlassCard(cornerRadius: 14, padding: 12)
+                    .proGlassPanel(cornerRadius: 14, padding: 12)
                     .onAppear {
                         Task { @MainActor in
                             try? await Task.sleep(nanoseconds: toast.timeRemaining * 1_000_000_000)
@@ -52,7 +52,7 @@ struct ToastView: View {
                         ProGlassProgressBar(progress: installVM.progress)
                     }
                     .frame(maxWidth: 460)
-                    .proGlassCard(cornerRadius: 16, padding: 14)
+                    .proGlassPanel(cornerRadius: 16, padding: 14)
                 }
 
                 if downloadVM.inProgress {
@@ -75,7 +75,7 @@ struct ToastView: View {
                         ProGlassProgressBar(progress: downloadVM.progress)
                     }
                     .frame(maxWidth: 460)
-                    .proGlassCard(cornerRadius: 16, padding: 14)
+                    .proGlassPanel(cornerRadius: 16, padding: 14)
                 }
             }
             .padding(.horizontal, 16)

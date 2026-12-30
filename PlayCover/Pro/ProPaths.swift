@@ -26,6 +26,10 @@ enum ProPaths {
         ensureDir(rootDir.appendingPathComponent("Downloads", isDirectory: true))
     }
 
+    static var iconCacheDir: URL {
+        ensureDir(rootDir.appendingPathComponent("IconCache", isDirectory: true))
+    }
+
     static var backupsDir: URL {
         ensureDir(rootDir.appendingPathComponent("Backups", isDirectory: true))
     }
@@ -68,6 +72,10 @@ enum ProPaths {
 
     static var downloadQueueURL: URL {
         rootDir.appendingPathComponent("download_queue.json")
+    }
+
+    static var githubReleasesCacheURL: URL {
+        rootDir.appendingPathComponent("github_releases_cache.json")
     }
 
     static var sourceHealthURL: URL {

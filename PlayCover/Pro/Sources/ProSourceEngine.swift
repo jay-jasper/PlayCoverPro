@@ -7,6 +7,20 @@ import Foundation
 import JavaScriptCore
 import SwiftSoup
 
+// MARK: - Shared HTTP helper
+enum ProHTTP {
+    /// `URLSession` does not throw on 4xx/5xx, which would otherwise be parsed as an empty catalog.
+    static func data(for request: URLRequest) async throws -> Data {
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            throw NSError(domain: "ProSourceEngine", code: http.statusCode, userInfo: [
+                NSLocalizedDescriptionKey: "服务器返回 HTTP \(http.statusCode)"
+            ])
+        }
+        return data
+    }
+}
+
 // MARK: - App Store Metadata Enricher (iTunes Search/Lookup API)
 public struct ProITunesMetadata: Codable, Sendable {
     public let bundleId: String
@@ -23,7 +37,11 @@ actor ProAppStoreMetadataEnricher {
     static let shared = ProAppStoreMetadataEnricher()
 
     private var cache: [String: ProITunesMetadata] = [:]
+    private var misses: [String: Date] = [:]
+    private var inFlight: [String: Task<ProITunesMetadata?, Never>] = [:]
+    private var persistTask: Task<Void, Never>?
     private let ttl: TimeInterval = 24 * 3600
+    private let missTTL: TimeInterval = 10 * 60
 
     init() {
         if let data = try? Data(contentsOf: ProPaths.metadataCacheURL),
@@ -33,61 +51,42 @@ actor ProAppStoreMetadataEnricher {
     }
 
     func lookup(itunesLookupURL: URL) async -> ProITunesMetadata? {
-        let key = "url:\(itunesLookupURL.absoluteString)"
-        if let existing = cache[key], Date().timeIntervalSince(existing.cachedAt) < ttl {
-            return existing
-        }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: itunesLookupURL)
-            if let meta = parseITunesResponse(data: data).first {
-                cache[key] = meta
-                persistCache()
-                return meta
-            }
-        } catch {
-            return nil
-        }
-        return nil
+        await lookup(key: "url:\(itunesLookupURL.absoluteString)", url: itunesLookupURL)
     }
 
     func lookup(bundleID: String, region: String = "cn") async -> ProITunesMetadata? {
-        let key = "\(region):\(bundleID)"
+        let query = "bundleId=\(bundleID.proQueryValueEncoded)&country=\(region.proQueryValueEncoded)"
+        guard let url = URL(string: "https://itunes.apple.com/lookup?\(query)") else { return nil }
+        return await lookup(key: "\(region):\(bundleID)", url: url)
+    }
+
+    /// Cached lookup. Concurrent requests for the same key share one network call, and misses are
+    /// remembered for a short while so every refresh does not repeat them.
+    private func lookup(key: String, url: URL) async -> ProITunesMetadata? {
         if let existing = cache[key], Date().timeIntervalSince(existing.cachedAt) < ttl {
             return existing
         }
-        guard let encoded = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(encoded)&country=\(region)") else {
-            return nil
+        if let missedAt = misses[key], Date().timeIntervalSince(missedAt) < missTTL {
+            return cache[key]
         }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            if let meta = parseITunesResponse(data: data).first {
-                cache[key] = meta
-                persistCache()
-                return meta
-            }
-        } catch {
-            return nil
+        if let running = inFlight[key] {
+            return await running.value
         }
-        return nil
-    }
-
-    func searchAppStore(term: String, region: String = "cn", limit: Int = 20) async -> [ProITunesMetadata] {
-        guard let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-              let url = URL(string: "https://itunes.apple.com/search?term=\(encoded)&country=\(region)&entity=software&limit=\(limit)") else {
-            return []
+        let request = Task { () -> ProITunesMetadata? in
+            guard let data = try? await ProHTTP.data(for: URLRequest(url: url)) else { return nil }
+            return parseITunesResponse(data: data).first
         }
-        do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            let items = parseITunesResponse(data: data)
-            for item in items {
-                cache["\(region):\(item.bundleId)"] = item
-            }
-            persistCache()
-            return items
-        } catch {
-            return []
+        inFlight[key] = request
+        let meta = await request.value
+        inFlight[key] = nil
+        if let meta {
+            cache[key] = meta
+            misses[key] = nil
+            schedulePersist()
+            return meta
         }
+        misses[key] = Date()
+        return cache[key]
     }
 
     private func parseITunesResponse(data: Data) -> [ProITunesMetadata] {
@@ -120,6 +119,16 @@ actor ProAppStoreMetadataEnricher {
         }
     }
 
+    /// A refresh performs up to 60 lookups; write the file once instead of once per lookup.
+    private func schedulePersist() {
+        guard persistTask == nil else { return }
+        persistTask = Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            persistTask = nil
+            persistCache()
+        }
+    }
+
     private func persistCache() {
         if let data = try? JSONEncoder().encode(cache) {
             try? data.write(to: ProPaths.metadataCacheURL, options: .atomic)
@@ -136,7 +145,7 @@ struct ProJSONRepoProvider: ProSourceProvider {
     func fetchCatalog() async throws -> [ProStoreAppItem] {
         var req = URLRequest(url: repoURL)
         req.timeoutInterval = 10
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await ProHTTP.data(for: req)
         return try Self.parseJSON(data: data, sourceID: id, sourceName: displayName)
     }
 
@@ -150,9 +159,7 @@ struct ProJSONRepoProvider: ProSourceProvider {
     }
 
     static func parseJSON(data: Data, sourceID: String, sourceName: String) throws -> [ProStoreAppItem] {
-        guard let obj = try JSONSerialization.jsonObject(with: data) as? Any else {
-            return []
-        }
+        let obj = try JSONSerialization.jsonObject(with: data)
 
         // Format 1: PlayCover native array of objects [{ bundleID, name, version, link, itunesLookup }]
         if let arr = obj as? [[String: Any]] {
@@ -177,7 +184,9 @@ struct ProJSONRepoProvider: ProSourceProvider {
             }
         }
 
-        return []
+        throw NSError(domain: "ProSourceEngine", code: 1, userInfo: [
+            NSLocalizedDescriptionKey: "无法识别的源格式"
+        ])
     }
 
     private static func parseEntry(_ dict: [String: Any], sourceID: String, sourceName: String) -> ProStoreAppItem? {
@@ -207,7 +216,7 @@ struct ProJSONRepoProvider: ProSourceProvider {
         let spec: ProDownloadSpec = .direct(url: url, headers: [:])
 
         return ProStoreAppItem(
-            bundleID: bundleID.isEmpty ? "unknown.\(name.hashValue)" : bundleID,
+            bundleID: bundleID.isEmpty ? "unknown.\(ProStableID.hash(name))" : bundleID,
             name: name,
             version: version,
             buildNumber: build,
@@ -236,8 +245,7 @@ struct ProRuleBasedProvider: ProSourceProvider {
 
     func search(query: String) async throws -> [ProStoreAppItem] {
         if let tmpl = rule.searchURLTemplate,
-           let encoded = query.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
-           let url = URL(string: tmpl.replacingOccurrences(of: "{{query}}", with: encoded)) {
+           let url = URL(string: tmpl.replacingOccurrences(of: "{{query}}", with: query.proQueryValueEncoded)) {
             return try await fetchAndParse(url: url)
         }
         let all = try await fetchCatalog()
@@ -249,7 +257,7 @@ struct ProRuleBasedProvider: ProSourceProvider {
         var req = URLRequest(url: url)
         req.timeoutInterval = 10
         req.setValue("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15", forHTTPHeaderField: "User-Agent")
-        let (data, _) = try await URLSession.shared.data(for: req)
+        let data = try await ProHTTP.data(for: req)
         guard let html = String(data: data, encoding: .utf8) else { return [] }
 
         let doc = try SwiftSoup.parse(html, url.absoluteString)
@@ -301,24 +309,148 @@ struct ProGitHubReleaseRepo: Codable, Identifiable, Hashable, Sendable {
     let ownerRepo: String // e.g. "Aidoku/Aidoku"
     let bundleID: String
     let category: String
+    /// Which IPA to take when a release has several, e.g. builds for other kinds of devices.
+    var assetName: String?
+
+    func preferredAsset(in names: [String]) -> Int? {
+        let ipas = names.indices.filter { names[$0].lowercased().hasSuffix(".ipa") }
+        return ipas.first { names[$0].lowercased() == assetName?.lowercased() } ?? ipas.first
+    }
+}
+
+struct ProGitHubRelease: Codable, Sendable {
+    let tag: String
+    let notes: String?
+    /// nil when the latest release has no IPA attached.
+    let ipaURL: URL?
+    let sizeBytes: Int64?
+    let fetchedAt: Date
+}
+
+/// Latest releases, cached on disk. The GitHub API allows only 60 anonymous requests per hour and IP
+/// address, so it is asked rarely and the public release page is used once the quota is gone.
+actor ProGitHubReleaseStore {
+    static let shared = ProGitHubReleaseStore()
+
+    private var cache: [String: ProGitHubRelease]
+    private var apiBlockedUntil: Date?
+    private let ttl: TimeInterval = 6 * 3600
+
+    private init() {
+        cache = (try? Data(contentsOf: ProPaths.githubReleasesCacheURL))
+            .flatMap { try? JSONDecoder().decode([String: ProGitHubRelease].self, from: $0) } ?? [:]
+    }
+
+    func latest(_ repo: ProGitHubReleaseRepo) async -> ProGitHubRelease? {
+        let ownerRepo = repo.ownerRepo
+        if let cached = cache[ownerRepo], Date().timeIntervalSince(cached.fetchedAt) < ttl { return cached }
+        var release = await fetchFromAPI(repo)
+        if release == nil { release = await fetchFromWebPage(repo) }
+        // An outdated release is still installable, so prefer it to nothing
+        guard let release else { return cache[ownerRepo] }
+        cache[ownerRepo] = release
+        if let data = try? JSONEncoder().encode(cache) {
+            try? data.write(to: ProPaths.githubReleasesCacheURL, options: .atomic)
+        }
+        return release
+    }
+
+    private func fetchFromAPI(_ repo: ProGitHubReleaseRepo) async -> ProGitHubRelease? {
+        if let apiBlockedUntil, apiBlockedUntil > Date() { return nil }
+        guard let url = URL(string: "https://api.github.com/repos/\(repo.ownerRepo)/releases/latest") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 8)
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("PlayCoverPro/1.0", forHTTPHeaderField: "User-Agent")
+
+        struct Response: Decodable {
+            struct Asset: Decodable {
+                let name: String
+                let size: Int64?
+                let browser_download_url: String
+            }
+            let tag_name: String
+            let body: String?
+            let assets: [Asset]?
+        }
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse else { return nil }
+        if http.statusCode == 403 || http.statusCode == 429 {
+            let reset = http.value(forHTTPHeaderField: "x-ratelimit-reset").flatMap(TimeInterval.init)
+            apiBlockedUntil = reset.map(Date.init(timeIntervalSince1970:)) ?? Date().addingTimeInterval(3600)
+            return nil
+        }
+        guard (200...299).contains(http.statusCode),
+              let release = try? JSONDecoder().decode(Response.self, from: data) else { return nil }
+        let assets = release.assets ?? []
+        let ipa = repo.preferredAsset(in: assets.map(\.name)).map { assets[$0] }
+        return ProGitHubRelease(
+            tag: release.tag_name, notes: release.body,
+            ipaURL: ipa.flatMap { URL(string: $0.browser_download_url) }, sizeBytes: ipa?.size, fetchedAt: Date()
+        )
+    }
+
+    /// `releases/latest` redirects to the tag; the asset list is a separate HTML fragment. Neither uses API quota.
+    private func fetchFromWebPage(_ repo: ProGitHubReleaseRepo) async -> ProGitHubRelease? {
+        let base = "https://github.com/\(repo.ownerRepo)/releases"
+        guard let latestURL = URL(string: "\(base)/latest"),
+              let (_, response) = try? await URLSession.shared.data(for: URLRequest(url: latestURL, timeoutInterval: 12)),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let finalURL = response.url?.absoluteString,
+              let marker = finalURL.range(of: "/releases/tag/") else { return nil }
+        let encodedTag = String(finalURL[marker.upperBound...])
+        guard let assetsURL = URL(string: "\(base)/expanded_assets/\(encodedTag)"),
+              let data = try? await ProHTTP.data(for: URLRequest(url: assetsURL, timeoutInterval: 12)) else { return nil }
+        let html = String(decoding: data, as: UTF8.self)
+        let pattern = #"(?<=href=")[^"]+/releases/download/[^"]+\.ipa(?=")"#
+        let links = (try? NSRegularExpression(pattern: pattern, options: .caseInsensitive))?
+            .matches(in: html, range: NSRange(html.startIndex..., in: html))
+            .compactMap { Range($0.range, in: html).flatMap { URL(string: String(html[$0]), relativeTo: assetsURL)?.absoluteURL } } ?? []
+        return ProGitHubRelease(
+            tag: encodedTag.removingPercentEncoding ?? encodedTag, notes: nil,
+            ipaURL: repo.preferredAsset(in: links.map(\.lastPathComponent)).map { links[$0] },
+            sizeBytes: nil, fetchedAt: Date()
+        )
+    }
 }
 
 struct ProGitHubReleasesProvider: ProSourceProvider {
+    static let sourceID = "pro.github.releases"
+    static let sourceName = "GitHub 开源直链"
+
     let repos: [ProGitHubReleaseRepo]
-    var id: String { "pro.github.releases" }
-    var displayName: String { "GitHub 开源直链" }
+    var id: String { Self.sourceID }
+    var displayName: String { Self.sourceName }
 
     func fetchCatalog() async throws -> [ProStoreAppItem] {
         var results: [ProStoreAppItem] = []
-        await withTaskGroup(of: ProStoreAppItem?.self) { group in
+        var reached = 0
+        await withTaskGroup(of: (ProGitHubReleaseRepo, ProGitHubRelease?).self) { group in
             for repo in repos {
-                group.addTask {
-                    await fetchLatestIPA(for: repo)
-                }
+                group.addTask { (repo, await ProGitHubReleaseStore.shared.latest(repo)) }
             }
-            for await item in group {
-                if let item { results.append(item) }
+            for await (repo, release) in group {
+                guard let release else { continue }
+                reached += 1
+                guard let ipaURL = release.ipaURL else { continue }
+                results.append(ProStoreAppItem(
+                    bundleID: repo.bundleID,
+                    name: repo.name,
+                    version: release.tag,
+                    downloadSpec: .direct(url: ipaURL, headers: [:]),
+                    sizeBytes: release.sizeBytes,
+                    sourceID: id,
+                    sourceName: displayName,
+                    category: repo.category,
+                    releaseNotes: release.notes
+                ))
             }
+        }
+        // Without this an offline machine looks like an empty, healthy source
+        if reached == 0 && !repos.isEmpty {
+            throw NSError(domain: "ProSourceEngine", code: 2, userInfo: [
+                NSLocalizedDescriptionKey: "连不上 GitHub，请检查网络后刷新"
+            ])
         }
         return results
     }
@@ -327,45 +459,6 @@ struct ProGitHubReleasesProvider: ProSourceProvider {
         let all = try await fetchCatalog()
         let q = query.lowercased()
         return q.isEmpty ? all : all.filter { $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q) }
-    }
-
-    private func fetchLatestIPA(for repo: ProGitHubReleaseRepo) async -> ProStoreAppItem? {
-        guard let url = URL(string: "https://api.github.com/repos/\(repo.ownerRepo)/releases/latest") else { return nil }
-        var req = URLRequest(url: url)
-        req.timeoutInterval = 8
-        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        req.setValue("PlayCoverPro/1.0", forHTTPHeaderField: "User-Agent")
-
-        struct GHRelease: Decodable {
-            struct Asset: Decodable {
-                let name: String
-                let size: Int64?
-                let browser_download_url: String
-            }
-            let tag_name: String?
-            let body: String?
-            let assets: [Asset]?
-        }
-
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-              let release = try? JSONDecoder().decode(GHRelease.self, from: data),
-              let ipaAsset = release.assets?.first(where: { $0.name.lowercased().hasSuffix(".ipa") }),
-              let dlURL = URL(string: ipaAsset.browser_download_url) else {
-            return nil
-        }
-
-        return ProStoreAppItem(
-            bundleID: repo.bundleID,
-            name: repo.name,
-            version: release.tag_name ?? "latest",
-            downloadSpec: .direct(url: dlURL, headers: [:]),
-            sizeBytes: ipaAsset.size,
-            sourceID: id,
-            sourceName: displayName,
-            category: repo.category,
-            releaseNotes: release.body
-        )
     }
 }
 
@@ -377,22 +470,37 @@ final class ProSourceEngine: ObservableObject {
     @Published var customRepos: [ProCustomRepo] = []
     @Published var rules: [ProSourceRule] = []
     @Published var aggregatedApps: [ProAggregatedApp] = []
-    @Published var appStoreSearchResults: [ProITunesMetadata] = []
+    @Published var appStoreSearchResults: [ProAppStoreListing] = []
+    @Published var appStoreSearchMessage: String?
+    @Published var isSearchingAppStore = false
     @Published var isLoading = false
     @Published var offlineSources: [String: String] = [:]
     @Published var sourceAppCounts: [String: Int] = [:]
     @Published var sourceHealth: [String: ProSourceHealth] = [:]
-    @Published var selectedRegion: String = "cn"
+    @Published var selectedRegion: String = UserDefaults.standard.string(forKey: "ProStore.region") ?? "cn" {
+        didSet { UserDefaults.standard.set(selectedRegion, forKey: "ProStore.region") }
+    }
+    @Published var isGitHubSourceEnabled = UserDefaults.standard.object(forKey: "ProStore.githubSource") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(isGitHubSourceEnabled, forKey: "ProStore.githubSource") }
+    }
     @Published var lastRefreshAt: Date?
     @Published var lastActionMessage: String?
+
+    /// Raw variants behind `aggregatedApps`; kept so a source that is offline retains its last known apps.
+    private var catalogItems: [ProStoreAppItem] = []
+    private var refreshGeneration = 0
+    private var refreshTask: Task<Void, Never>?
+    private var searchGeneration = 0
+    /// Rule files are user-supplied, so their file name does not have to match the rule id.
+    private var ruleFilesByID: [String: URL] = [:]
 
     static let defaultGitHubReleaseRepos: [ProGitHubReleaseRepo] = [
         ProGitHubReleaseRepo(name: "Aidoku (开源漫画)", ownerRepo: "Aidoku/Aidoku", bundleID: "xyz.skitty.Aidoku", category: "Reading"),
         ProGitHubReleaseRepo(name: "Feather (开源签名工具)", ownerRepo: "khcrysalis/Feather", bundleID: "kh.crysalis.feather", category: "Utilities"),
         ProGitHubReleaseRepo(name: "SideStore", ownerRepo: "SideStore/SideStore", bundleID: "com.SideStore.SideStore", category: "Utilities"),
-        ProGitHubReleaseRepo(name: "LiveContainer", ownerRepo: "LiveContainer/LiveContainer", bundleID: "com.kdt.livecontainer", category: "Utilities"),
+        ProGitHubReleaseRepo(name: "LiveContainer", ownerRepo: "LiveContainer/LiveContainer", bundleID: "com.kdt.livecontainer", category: "Utilities", assetName: "LiveContainer.ipa"),
         ProGitHubReleaseRepo(name: "PojavLauncher (Minecraft Java)", ownerRepo: "PojavLauncherTeam/PojavLauncher_iOS", bundleID: "net.kdt.pojavlauncher", category: "Games"),
-        ProGitHubReleaseRepo(name: "UTM SE (开源虚拟机)", ownerRepo: "utmapp/UTM", bundleID: "com.utmapp.UTM-SE", category: "Utilities")
+        ProGitHubReleaseRepo(name: "UTM SE (开源虚拟机)", ownerRepo: "utmapp/UTM", bundleID: "com.utmapp.UTM-SE", category: "Utilities", assetName: "UTM-SE.ipa")
     ]
 
     static let defaultRecommendedRepos: [ProCustomRepo] = [
@@ -426,6 +534,7 @@ final class ProSourceEngine: ObservableObject {
         if let data = try? Data(contentsOf: ProPaths.catalogCacheURL),
            let items = try? JSONDecoder().decode([ProStoreAppItem].self, from: data),
            !items.isEmpty {
+            catalogItems = items
             aggregatedApps = Self.aggregate(items: items)
         }
     }
@@ -439,14 +548,19 @@ final class ProSourceEngine: ObservableObject {
     }
 
     func loadCustomRepos() {
-        if let data = try? Data(contentsOf: ProPaths.customReposURL),
-           let decoded = try? JSONDecoder().decode([ProCustomRepo].self, from: data),
-           !decoded.isEmpty {
-            customRepos = decoded
-        } else {
-            customRepos = Self.defaultRecommendedRepos
-            saveCustomRepos()
+        let url = ProPaths.customReposURL
+        if let data = try? Data(contentsOf: url) {
+            // An empty list is a valid choice: only fall back to the defaults when nothing usable exists
+            if let decoded = try? JSONDecoder().decode([ProCustomRepo].self, from: data) {
+                customRepos = decoded
+                return
+            }
+            let corrupt = url.appendingPathExtension("corrupt")
+            try? FileManager.default.removeItem(at: corrupt)
+            try? FileManager.default.moveItem(at: url, to: corrupt)
         }
+        customRepos = Self.defaultRecommendedRepos
+        saveCustomRepos()
     }
 
     func restoreDefaultRepos() {
@@ -568,10 +682,13 @@ final class ProSourceEngine: ObservableObject {
     }
 
     func deleteRule(id: String) {
-        let url = ProPaths.sourceRulesDir.appendingPathComponent("\(id).json")
-        try? FileManager.default.removeItem(at: url)
+        do {
+            try FileManager.default.removeItem(at: ruleFileURL(for: id))
+            lastActionMessage = "已删除规则源"
+        } catch {
+            lastActionMessage = "删除规则源失败: \(error.localizedDescription)"
+        }
         reloadRulesFromDisk()
-        lastActionMessage = "已删除规则源"
         Task { await refreshAllSources() }
     }
 
@@ -604,17 +721,28 @@ final class ProSourceEngine: ObservableObject {
         let fm = FileManager.default
         let files = (try? fm.contentsOfDirectory(at: ProPaths.sourceRulesDir, includingPropertiesForKeys: nil)) ?? []
         var loaded: [ProSourceRule] = []
-        for file in files where file.pathExtension.lowercased() == "json" {
+        var filesByID: [String: URL] = [:]
+        for file in files.sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
+        where file.pathExtension.lowercased() == "json" {
             if let data = try? Data(contentsOf: file),
-               let rule = try? JSONDecoder().decode(ProSourceRule.self, from: data) {
+               let rule = try? JSONDecoder().decode(ProSourceRule.self, from: data),
+               filesByID[rule.id] == nil {
                 loaded.append(rule)
+                filesByID[rule.id] = file
             }
         }
+        ruleFilesByID = filesByID
         rules = loaded
     }
 
+    private func ruleFileURL(for id: String) -> URL {
+        if let known = ruleFilesByID[id] { return known }
+        let safeName = id.replacingOccurrences(of: "/", with: "_")
+        return ProPaths.sourceRulesDir.appendingPathComponent("\(safeName).json")
+    }
+
     func saveRule(_ rule: ProSourceRule) {
-        let url = ProPaths.sourceRulesDir.appendingPathComponent("\(rule.id).json")
+        let url = ruleFileURL(for: rule.id)
         if let data = try? JSONEncoder().encode(rule) {
             try? data.write(to: url, options: .atomic)
         }
@@ -644,21 +772,51 @@ final class ProSourceEngine: ObservableObject {
         }
 
         // 4. Built-in Open-Source GitHub Releases direct IPA aggregator
-        providers.append(ProGitHubReleasesProvider(repos: Self.defaultGitHubReleaseRepos))
+        if isGitHubSourceEnabled {
+            providers.append(ProGitHubReleasesProvider(repos: Self.defaultGitHubReleaseRepos))
+        }
 
         return providers
     }
 
+    /// Refreshes only when the catalog has not been refreshed recently. The disk cache makes the store
+    /// usable immediately, but must not stop it from ever being updated.
+    func refreshIfStale(maxAge: TimeInterval = 30 * 60) async {
+        if let refreshTask {
+            await refreshTask.value
+            return
+        }
+        if let lastRefreshAt, Date().timeIntervalSince(lastRefreshAt) < maxAge, !aggregatedApps.isEmpty {
+            return
+        }
+        await refreshAllSources()
+    }
+
+    /// The newest call wins. Callers whose run was superseded wait for the newest one, so the catalog
+    /// they read afterwards always reflects the current source list.
     func refreshAllSources() async {
+        refreshGeneration += 1
+        let generation = refreshGeneration
+        refreshTask?.cancel()
+        let task = Task { await performRefresh(generation: generation) }
+        refreshTask = task
+        await task.value
+        var awaited = generation
+        while awaited != refreshGeneration, let newer = refreshTask {
+            awaited = refreshGeneration
+            await newer.value
+        }
+    }
+
+    private func performRefresh(generation: Int) async {
         isLoading = true
-        offlineSources.removeAll()
-        sourceAppCounts.removeAll()
         let providers = buildProviders()
 
         var collected: [ProStoreAppItem] = []
         var errors: [String: String] = [:]
         var counts: [String: Int] = [:]
         var health: [String: ProSourceHealth] = [:]
+        var failedIDs: Set<String> = []
         let checkedAt = Date()
 
         await withTaskGroup(of: (String, String, Result<[ProStoreAppItem], Error>).self) { group in
@@ -686,6 +844,7 @@ final class ProSourceEngine: ObservableObject {
                     )
                 case .failure(let err):
                     errors[name] = err.localizedDescription
+                    failedIDs.insert(id)
                     health[id] = ProSourceHealth(
                         sourceID: id,
                         displayName: name,
@@ -697,45 +856,94 @@ final class ProSourceEngine: ObservableObject {
             }
         }
 
+        guard generation == refreshGeneration else { return }
+
+        // A temporarily unreachable source keeps its last known apps instead of vanishing from the store
+        let retained = catalogItems.filter { failedIDs.contains($0.sourceID) }
+        let merged = collected + retained
+        let aggregated = await Task.detached(priority: .userInitiated) {
+            Self.aggregate(items: merged)
+        }.value
+        guard generation == refreshGeneration else { return }
+
         offlineSources = errors
         sourceAppCounts = counts
         sourceHealth = health
         persistSourceHealth()
-        lastRefreshAt = checkedAt
-        aggregatedApps = Self.aggregate(items: collected)
-        if !collected.isEmpty {
-            saveCatalogCache(collected)
-        }
+        // Stay "stale" when nothing was reachable, so the next visit retries
+        if failedIDs.count < providers.count { lastRefreshAt = checkedAt }
+        catalogItems = merged
+        aggregatedApps = aggregated
+        saveCatalogCache(merged)
         isLoading = false
+        refreshTask = nil
 
-        // Trigger background metadata enrichment for top items missing icons
-        await enrichMissingMetadata()
+        // Runs separately: icons and categories must not delay callers that only need the catalog
+        Task { await enrichMissingMetadata() }
     }
 
+    /// Searches the public App Store catalog of the selected region.
     func searchAppStoreCatalog(query: String) async {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
+        searchGeneration += 1
+        let generation = searchGeneration
+        appStoreSearchMessage = nil
+        guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             appStoreSearchResults = []
+            isSearchingAppStore = false
             return
         }
-        appStoreSearchResults = await ProAppStoreMetadataEnricher.shared.searchAppStore(
-            term: trimmed,
-            region: selectedRegion
-        )
+        isSearchingAppStore = true
+        let region = selectedRegion
+        var results: [ProAppStoreListing] = []
+        var message: String?
+        if let url = ProAppStoreCatalog.endpoint(for: query, region: region) {
+            do {
+                results = try ProAppStoreCatalog.parse(
+                    await ProHTTP.data(for: URLRequest(url: url, timeoutInterval: 25))
+                )
+                if results.isEmpty {
+                    message = "App Store \(ProAppStoreCatalog.regionName(region))区没有找到相关应用，可以换个地区"
+                }
+            } catch {
+                message = "检索 App Store 失败: \(error.localizedDescription)"
+            }
+        } else {
+            message = "这不是有效的 App Store 应用链接"
+        }
+        // A slower response to an earlier query must not replace newer results
+        guard generation == searchGeneration else { return }
+        appStoreSearchResults = results
+        appStoreSearchMessage = message
+        isSearchingAppStore = false
+    }
+
+    func clearAppStoreSearch() {
+        searchGeneration += 1
+        appStoreSearchResults = []
+        appStoreSearchMessage = nil
+        isSearchingAppStore = false
+    }
+
+    /// nil when the app is not available in that region.
+    func appStoreListing(bundleID: String, region: String) async throws -> ProAppStoreListing? {
+        let query = "bundleId=\(bundleID.proQueryValueEncoded)&country=\(region.proQueryValueEncoded)&entity=software"
+        guard let url = URL(string: "https://itunes.apple.com/lookup?\(query)") else { return nil }
+        let data = try await ProHTTP.data(for: URLRequest(url: url, timeoutInterval: 25))
+        return try ProAppStoreCatalog.parse(data).first
     }
 
     private func enrichMissingMetadata() async {
         let region = selectedRegion
-        let snapshot = Array(aggregatedApps.enumerated().prefix(60)).filter { _, app in
+        let snapshot = aggregatedApps.prefix(60).filter { app in
             (app.iconURL == nil || app.category == nil)
                 && !app.bundleID.hasPrefix("rule.")
                 && !app.bundleID.hasPrefix("unknown.")
         }
         guard !snapshot.isEmpty else { return }
 
-        var fetched: [Int: ProITunesMetadata] = [:]
-        await withTaskGroup(of: (Int, ProITunesMetadata?).self) { group in
-            for (idx, app) in snapshot {
+        var fetched: [String: ProITunesMetadata] = [:]
+        await withTaskGroup(of: (String, ProITunesMetadata?).self) { group in
+            for app in snapshot {
                 let lookupURL = app.variants.compactMap(\.itunesLookupURL).first
                 let bid = app.bundleID
                 group.addTask {
@@ -746,17 +954,19 @@ final class ProSourceEngine: ObservableObject {
                     if meta == nil {
                         meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region)
                     }
-                    return (idx, meta)
+                    return (bid, meta)
                 }
             }
-            for await (idx, meta) in group {
-                if let meta { fetched[idx] = meta }
+            for await (bid, meta) in group {
+                if let meta { fetched[bid] = meta }
             }
         }
 
         guard !fetched.isEmpty else { return }
         var updated = aggregatedApps
-        for (idx, meta) in fetched where idx < updated.count {
+        // The catalog may have been replaced while the lookups were running: match by bundle ID
+        for idx in updated.indices {
+            guard let meta = fetched[updated[idx].bundleID] else { continue }
             if updated[idx].iconURL == nil, let icon = meta.artworkUrl512 ?? meta.artworkUrl100 {
                 updated[idx].iconURL = URL(string: icon)
             }

@@ -9,8 +9,10 @@ import WebKit
 
 struct ProWebDownloadSnifferSheet: View {
     let taskItem: ProDownloadTaskItem
+    /// A direct link that turned out to be a page continues where its redirects ended.
+    private var startURL: URL { taskItem.resolvedURL ?? taskItem.appItem.downloadSpec.primaryURL }
     @State private var currentURLString: String = ""
-    @State private var statusHint: String = "在网页中完成登录或点击下载按钮，系统会自动拦截直链并接管多线程下载"
+    @State private var statusHint: String = "在网页中完成登录或点击下载按钮，系统会自动拦截直链并接管下载"
 
     var body: some View {
         ProGlassCanvas {
@@ -50,7 +52,7 @@ struct ProWebDownloadSnifferSheet: View {
                 .padding(.top, 12)
 
                 ProSnifferWebView(
-                    initialURL: taskItem.appItem.downloadSpec.primaryURL,
+                    initialURL: startURL,
                     currentURLString: $currentURLString,
                     statusHint: $statusHint,
                     onCaptured: { url, headers in
@@ -64,7 +66,7 @@ struct ProWebDownloadSnifferSheet: View {
         }
         .frame(minWidth: 860, minHeight: 620)
         .onAppear {
-            currentURLString = taskItem.appItem.downloadSpec.primaryURL.absoluteString
+            currentURLString = startURL.absoluteString
         }
     }
 }
@@ -180,7 +182,7 @@ private struct ProSnifferWebView: NSViewRepresentable {
             webView.configuration.websiteDataStore.httpCookieStore.getAllCookies { cookies in
                 let host = url.host ?? ""
                 let matching = cookies.filter { cookie in
-                    host.isEmpty || host.hasSuffix(cookie.domain.trimmingCharacters(in: CharacterSet(charactersIn: ".")))
+                    ProCookieScope.matches(host: host, cookieDomain: cookie.domain)
                 }
                 let cookieHeader = matching.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
                 var headers: [String: String] = ["User-Agent": ua]

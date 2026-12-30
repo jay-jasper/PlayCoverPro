@@ -18,120 +18,131 @@ struct KeymapView: View {
     @StateObject var viewModel: KeymapViewVM
 
     var body: some View {
-        VStack {
-            HStack {
-                Group {
-                    if let image = viewModel.appIcon {
-                        Image(nsImage: image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } else {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .frame(width: 60, height: 60)
-                    }
-                }
-                .cornerRadius(10)
-                .shadow(radius: 1)
-                .frame(width: 33, height: 33)
-
-                Text(String(format: NSLocalizedString("keymap.title", comment: ""), viewModel.app.name))
-                    .font(.title2).bold()
-                    .multilineTextAlignment(.leading)
-                Spacer()
-            }
-            .task(priority: .userInitiated) {
-                viewModel.appIcon = viewModel.cache.readImage(forKey: viewModel.app.info.bundleIdentifier)
-            }
-
-            List(selection: $viewModel.selectedKeymap) {
-                ForEach(
-                    viewModel.keymapURLS,
-                    id: \.self
-                ) { keymap in
-                    HStack {
-                        Text(keymap.deletingPathExtension().lastPathComponent)
-
-                        Spacer()
-
-                        if keymap == viewModel.defaultKm {
-                            Text("keymap.default")
-                                .font(.footnote)
-                                .padding(5)
-                                .background(Color.secondary.opacity(0.2), in: RoundedRectangle(cornerRadius: 10))
+        ProGlassCanvas {
+            VStack(spacing: 14) {
+                HStack(spacing: 12) {
+                    Group {
+                        if let image = viewModel.appIcon {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                        } else {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.secondary.opacity(0.14))
+                                .overlay(ProgressView().scaleEffect(0.6))
                         }
                     }
-                    .contextMenu {
-                        Group {
-                            if keymap != viewModel.defaultKm {
-                                Button(NSLocalizedString("settings.defaultKm", comment: ""),
-                                       systemImage: "star",
-                                       action: {viewModel.setDefaultKeymap(keymap: keymap)}
+                    .frame(width: 38, height: 38)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.35), lineWidth: 0.75)
+                    )
+
+                    Text(String(format: NSLocalizedString("keymap.title", comment: ""), viewModel.app.name))
+                        .font(.system(size: 17, weight: .bold))
+                        .lineLimit(1)
+                    Spacer()
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .proGlassCard(cornerRadius: 14, padding: 0)
+                .task(priority: .userInitiated) {
+                    viewModel.appIcon = viewModel.cache.readImage(forKey: viewModel.app.info.bundleIdentifier)
+                }
+
+                List(selection: $viewModel.selectedKeymap) {
+                    ForEach(
+                        viewModel.keymapURLS,
+                        id: \.self
+                    ) { keymap in
+                        HStack {
+                            Text(keymap.deletingPathExtension().lastPathComponent)
+
+                            Spacer()
+
+                            if keymap == viewModel.defaultKm {
+                                ProGlassPill(text: NSLocalizedString("keymap.default", comment: ""), color: .blue)
+                            }
+                        }
+                        .contextMenu {
+                            Group {
+                                if keymap != viewModel.defaultKm {
+                                    Button(NSLocalizedString("settings.defaultKm", comment: ""),
+                                           systemImage: "star",
+                                           action: {viewModel.setDefaultKeymap(keymap: keymap)}
+                                    )
+                                    Divider()
+                                }
+                                Button(NSLocalizedString("settings.renameKm", comment: ""),
+                                       systemImage: "pencil",
+                                       action: {viewModel.showKeymapRename.toggle()}
                                 )
-                                Divider()
+                                if keymap != viewModel.defaultKm {
+                                    Button(NSLocalizedString("settings.deleteKm", comment: ""),
+                                           systemImage: "trash",
+                                           action: {
+                                        if !viewModel.app.keymapping.deleteKeymap(name: viewModel.kmName) {
+                                            Log.shared.error(localized: "settings.deleteKmFailed", args: [viewModel.kmName])
+                                        }
+                                        viewModel.reloadKeymapCache()
+                                    })
+                                }
+                                Button(NSLocalizedString("settings.resetKm", comment: ""),
+                                       systemImage: "arrow.counterclockwise",
+                                       action: {viewModel.app.keymapping.reset(name: viewModel.kmName)}
+                                )
                             }
-                            Button(NSLocalizedString("settings.renameKm", comment: ""),
-                                   systemImage: "pencil",
-                                   action: {viewModel.showKeymapRename.toggle()}
-                            )
-                            if keymap != viewModel.defaultKm {
-                                Button(NSLocalizedString("settings.deleteKm", comment: ""),
-                                       systemImage: "trash",
-                                       action: {
-                                    if !viewModel.app.keymapping.deleteKeymap(name: viewModel.kmName) {
-                                        Log.shared.error(localized: "settings.deleteKmFailed", args: [viewModel.kmName])
-                                    }
-                                    viewModel.reloadKeymapCache()
-                                })
+                            .onAppear {
+                                viewModel.selectedKeymap = keymap
                             }
-                            Button(NSLocalizedString("settings.resetKm", comment: ""),
-                                   systemImage: "arrow.counterclockwise",
-                                   action: {viewModel.app.keymapping.reset(name: viewModel.kmName)}
-                            )
-                        }
-                        .onAppear {
-                            viewModel.selectedKeymap = keymap
                         }
                     }
+                    .onMove { src, dst in
+                        viewModel.keymapURLS.move(fromOffsets: src, toOffset: dst)
+                    }
                 }
-                .onMove { src, dst in
-                    viewModel.keymapURLS.move(fromOffsets: src, toOffset: dst)
+                .listStyle(.bordered(alternatesRowBackgrounds: true))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .proGlassCard(cornerRadius: 16, padding: 8)
+
+                HStack(spacing: 8) {
+                    Button(action: {
+                        viewModel.showCreateKeymap.toggle()
+                    }, label: {
+                        Text("playapp.emptyKm")
+                    })
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Spacer()
+
+                    Button(action: {
+                        viewModel.showKeymapImport.toggle()
+                    }, label: {
+                        Text("playapp.importKm")
+                    })
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Button(action: {
+                        viewModel.app.keymapping.exportKeymap(name: viewModel.kmName)
+                    }, label: {
+                        Text("playapp.exportKm")
+                    })
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    .disabled(viewModel.selectedKeymap == nil)
+
+                    Button(action: {
+                        showKeymapSheet.toggle()
+                    }, label: {
+                        Text("button.Close")
+                    })
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    .keyboardShortcut(.defaultAction)
                 }
             }
-            .listStyle(.bordered(alternatesRowBackgrounds: true))
-
-            Spacer()
-                .frame(height: 20)
-
-            HStack {
-                Button(action: {
-                    viewModel.showCreateKeymap.toggle()
-                }, label: {
-                    Text("playapp.emptyKm")
-                })
-                Spacer()
-                Button(action: {
-                    viewModel.showKeymapImport.toggle()
-                }, label: {
-                    Text("playapp.importKm")
-                })
-                Button(action: {
-                    viewModel.app.keymapping.exportKeymap(name: viewModel.kmName)
-                }, label: {
-                    Text("playapp.exportKm")
-                })
-                .disabled(viewModel.selectedKeymap == nil)
-                Button(action: {
-                    showKeymapSheet.toggle()
-                }, label: {
-                    Text("button.Close")
-                })
-                .tint(.accentColor)
-                .keyboardShortcut(.defaultAction)
-            }
+            .padding(18)
         }
-        .padding()
-        .frame(width: 500, height: 350)
+        .frame(width: 540, height: 390)
         .onChange(of: viewModel.selectedKeymap) { _ in
             if let selectedKeymap = viewModel.selectedKeymap {
                 viewModel.kmName = selectedKeymap.deletingPathExtension().lastPathComponent
@@ -194,70 +205,60 @@ struct KeymapNamerView: View {
     @Binding var keymapNamerSheet: Bool
 
     var body: some View {
-        VStack {
-            Spacer()
-
-            HStack {
+        ProGlassCanvas {
+            VStack(alignment: .leading, spacing: 14) {
                 Text(title)
-                    .font(.title2).bold()
-                    .multilineTextAlignment(.leading)
+                    .font(.system(size: 16, weight: .bold))
 
-                Spacer()
-            }
-
-            TextField(text: $name) {
-                Text("keymap.sheet.name")
-            }
-
-            Spacer()
-                .frame(height: 20)
-
-            HStack {
-                switch nameValidationState {
-                case .malformed:
-                    Image(systemName: "xmark.circle.fill")
-                        .foregroundColor(.red)
-                    Text("preferences.popover.malformed.keymap")
-                        .font(.system(.subheadline))
-                case .duplicate:
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .foregroundColor(.red)
-                    Text("preferences.popover.duplicate.keymap")
-                        .font(.system(.subheadline))
-                case .empty:
-                    EmptyView()
-                case .valid:
-                    Image(systemName: "checkmark.circle.fill")
-                        .foregroundColor(.green)
-                    Text("preferences.popover.valid.keymap")
-                        .font(.system(.subheadline))
+                TextField(text: $name) {
+                    Text("keymap.sheet.name")
                 }
+                .textFieldStyle(.roundedBorder)
 
-                Spacer()
+                HStack(spacing: 8) {
+                    switch nameValidationState {
+                    case .malformed:
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundColor(.red)
+                        Text("preferences.popover.malformed.keymap")
+                            .font(.system(size: 12))
+                    case .duplicate:
+                        Image(systemName: "exclamationmark.circle.fill")
+                            .foregroundColor(.red)
+                        Text("preferences.popover.duplicate.keymap")
+                            .font(.system(size: 12))
+                    case .empty:
+                        EmptyView()
+                    case .valid:
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(.green)
+                        Text("preferences.popover.valid.keymap")
+                            .font(.system(size: 12))
+                    }
 
-                Button(action: {
-                    keymapNamerSheet.toggle()
-                }, label: {
-                    Text("button.Cancel")
-                })
+                    Spacer()
 
-                Button(action: {
-                    callback(name)
+                    Button(action: {
+                        keymapNamerSheet.toggle()
+                    }, label: {
+                        Text("button.Cancel")
+                    })
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
 
-                    keymapNamerSheet.toggle()
-                }, label: {
-                    Text("button.Proceed")
-                })
-                .tint(.accentColor)
-                .keyboardShortcut(.defaultAction)
-                .disabled(![.valid].contains(nameValidationState))
+                    Button(action: {
+                        callback(name)
+                        keymapNamerSheet.toggle()
+                    }, label: {
+                        Text("button.Proceed")
+                    })
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(![.valid].contains(nameValidationState))
+                }
             }
-
-            Spacer()
+            .padding(20)
         }
-        .padding()
-        .frame(width: 400, height: 100)
-        .padding()
+        .frame(width: 440, height: 160)
         .onChange(of: name) { newName in
             if newName.esc != newName {
                 nameValidationState = .malformed

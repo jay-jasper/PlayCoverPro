@@ -28,46 +28,30 @@ struct MainView: View {
     @State private var selectedView: Int = 101
     @State private var selectedSourceHash: Int? = nil
     @State private var viewWidth: CGFloat = 1000
-    @State private var showSourceFolders = true
     @State private var sidebarCollapsed = false
     @State private var showQuickSearch = false
-    @State private var selectedBackgroundColor: Color = Color.accentColor
-    @State private var selectedTextColor: Color = Color.white
 
-    private let sidebarWidth: CGFloat = 228
+    private let sidebarWidth: CGFloat = 212
 
     var body: some View {
         GeometryReader { viewGeom in
             ProGlassCanvas {
                 ZStack(alignment: .topLeading) {
-                    // Main unified layout below the 38pt transparent traffic-light bar
-                    HStack(spacing: 14) {
+                    HStack(spacing: 0) {
                         if !sidebarCollapsed {
-                            floatingGlassSidebar
+                            sidebar
                                 .frame(width: sidebarWidth)
-                                .transition(.move(edge: .leading).combined(with: .opacity))
+                                .transition(.move(edge: .leading))
                         }
-
                         contentStage
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .environment(\.proHeaderInset, sidebarCollapsed ? 100 : 0)
                     }
-                    .padding(.top, 38)
-                    .padding(.horizontal, 14)
-                    .padding(.bottom, 14)
 
-                    // Top-left sidebar expand button cleanly placed next to traffic lights when collapsed
                     if sidebarCollapsed {
-                        Button {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                                sidebarCollapsed = false
-                            }
-                        } label: {
-                            Image(systemName: "sidebar.left")
-                                .font(.system(size: 12, weight: .semibold))
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                        .padding(.leading, 80)
-                        .padding(.top, 4)
+                        sidebarToggle
+                            .padding(.leading, 82)
+                            .padding(.top, 16)
                     }
 
                     // Hidden Cmd+K trigger + Quick Search Palette overlay
@@ -142,9 +126,8 @@ struct MainView: View {
                                     .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                                 }
                             }
-                            .proGlassCard(cornerRadius: 20, padding: 20)
+                            .proGlassPanel(cornerRadius: 18, padding: 20)
                             .frame(width: 460)
-                            .shadow(color: .black.opacity(0.32), radius: 26, y: 12)
                         }
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                         .zIndex(120)
@@ -166,13 +149,13 @@ struct MainView: View {
             .toastOverlay {
                 HStack {
                     if !sidebarCollapsed {
-                        Spacer().frame(width: sidebarWidth + 16)
+                        Spacer().frame(width: sidebarWidth)
                     }
                     ToastView()
                         .environmentObject(ToastVM.shared)
                         .environmentObject(InstallVM.shared)
                         .environmentObject(DownloadVM.shared)
-                        .frame(width: max(0, sidebarCollapsed ? viewWidth : (viewWidth - sidebarWidth - 24)))
+                        .frame(width: max(0, sidebarCollapsed ? viewWidth : (viewWidth - sidebarWidth)))
                         .animation(.spring(), value: sidebarCollapsed)
                 }
             }
@@ -189,6 +172,10 @@ struct MainView: View {
             } message: {
                 Text("alert.moveAppToApplications.subtitle")
             }
+            // Hosted here once: downloads can start from any page, quick search or the update center
+            .sheet(item: $proDownloads.activeSnifferTask) { task in
+                ProWebDownloadSnifferSheet(taskItem: task)
+            }
             .sheet(isPresented: $isSigningSetupShown) {
                 SignSetupView(isSigningSetupShown: $isSigningSetupShown)
             }
@@ -204,238 +191,108 @@ struct MainView: View {
         .frame(minWidth: 960, minHeight: 620)
     }
 
-    // MARK: - Floating Glassmorphism Sidebar
-    private var floatingGlassSidebar: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // Top Brand Bar (clears traffic light buttons cleanly)
-            HStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [
-                                    Color(red: 0.16, green: 0.58, blue: 0.99),
-                                    Color(red: 0.54, green: 0.32, blue: 0.98)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 30, height: 30)
-                        .shadow(color: Color(red: 0.25, green: 0.50, blue: 0.98).opacity(0.45), radius: 6, y: 3)
-                    Image(systemName: "gamecontroller.fill")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(.white)
-                }
-
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 5) {
-                        Text("PlayCover")
-                            .font(.system(size: 15, weight: .bold))
-                        Text("PRO")
-                            .font(.system(size: 9, weight: .heavy))
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 2)
-                            .background(
-                                Capsule().fill(
-                                    LinearGradient(
-                                        colors: [Color.blue, Color.purple],
-                                        startPoint: .leading,
-                                        endPoint: .trailing
-                                    )
-                                )
-                            )
-                    }
-                    Text("Apple Silicon Native")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                }
-
+    // MARK: - Sidebar
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Shares its row with the window buttons
+            HStack {
                 Spacer()
-
-                Button {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        sidebarCollapsed = true
-                    }
-                } label: {
-                    Image(systemName: "sidebar.left")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("收起侧边栏")
+                sidebarToggle
             }
-            .padding(.top, 4)
-            .padding(.horizontal, 4)
+            .frame(height: 26)
 
-            Divider().opacity(0.35)
+            Button {
+                withAnimation(.easeOut(duration: 0.16)) { showQuickSearch = true }
+            } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12))
+                    Text("快速搜索").font(.system(size: 13))
+                    Spacer()
+                    Text("⌘K").font(.system(size: 11))
+                }
+                .foregroundColor(.secondary)
+                .padding(.horizontal, 9)
+                .proGlassField()
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 4) {
-                    sidebarSectionTitle("工作台")
+                VStack(alignment: .leading, spacing: 2) {
+                    sidebarItem(tag: 1, title: "App 库", icon: "square.grid.2x2", count: apps.apps.count)
+                    sidebarItem(tag: 101, title: "聚合商店", icon: "bag", count: proSources.aggregatedApps.count)
+                    sidebarItem(tag: 102, title: "下载", icon: "arrow.down.circle",
+                                count: activeDownloadCount, highlighted: true)
+                    sidebarItem(tag: 103, title: "更新", icon: "arrow.triangle.2.circlepath",
+                                count: proUpdates.availableUpdates.count, highlighted: true)
+                    sidebarItem(tag: 104, title: "多开与交互", icon: "slider.horizontal.3")
 
-                    sidebarItem(
-                        tag: 1,
-                        title: "App 库",
-                        icon: "square.grid.2x2.fill",
-                        badge: apps.apps.isEmpty ? nil : "\(apps.apps.count)",
-                        badgeColor: .secondary
-                    )
+                    Text("原生 IPA 源")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 9)
+                        .padding(.top, 14)
+                        .padding(.bottom, 3)
 
-                    sidebarItem(
-                        tag: 101,
-                        title: "多源聚合商店",
-                        icon: "bag.fill",
-                        badge: proSources.aggregatedApps.isEmpty ? nil : "\(proSources.aggregatedApps.count)",
-                        badgeColor: .blue
-                    )
-
-                    let activeDownloads = proDownloads.tasks.filter {
-                        $0.status == .downloading || $0.status == .sniffing || $0.status == .extracting
-                    }.count
-                    sidebarItem(
-                        tag: 102,
-                        title: "下载中心",
-                        icon: "arrow.down.circle.fill",
-                        badge: activeDownloads > 0 ? "\(activeDownloads)" : nil,
-                        badgeColor: .cyan
-                    )
-
-                    sidebarItem(
-                        tag: 103,
-                        title: "更新中心",
-                        icon: "arrow.triangle.2.circlepath",
-                        badge: proUpdates.availableUpdates.isEmpty ? nil : "\(proUpdates.availableUpdates.count)",
-                        badgeColor: .red
-                    )
-
-                    sidebarItem(
-                        tag: 104,
-                        title: "多开与交互增强",
-                        icon: "slider.horizontal.3",
-                        badge: nil,
-                        badgeColor: .purple
-                    )
-
-                    Divider().opacity(0.3).padding(.vertical, 8)
-
-                    HStack {
-                        sidebarSectionTitle("原生 IPA 源")
-                        Spacer()
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                showSourceFolders.toggle()
-                            }
-                        } label: {
-                            Image(systemName: showSourceFolders ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 10, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.trailing, 4)
-
-                    sidebarItem(
-                        tag: 2,
-                        title: "IPA 资源库",
-                        icon: "tray.full.fill",
-                        badge: nil,
-                        badgeColor: .secondary
-                    )
-
-                    if showSourceFolders {
-                        let enabledSources: [SourceJSON] = store.getEnabledSources()
-                        ForEach(enabledSources, id: \.hashValue) { source in
-                            let isSelected = (selectedView == 200 && selectedSourceHash == source.hashValue)
-                            Button {
-                                selectedSourceHash = source.hashValue
-                                selectedView = 200
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "folder.fill")
-                                        .font(.system(size: 11))
-                                        .foregroundColor(isSelected ? .accentColor : .secondary)
-                                    Text(source.name)
-                                        .font(.caption.weight(isSelected ? .semibold : .regular))
-                                        .lineLimit(1)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .fill(isSelected ? Color.accentColor.opacity(0.20) : Color.clear)
-                                )
-                            }
-                            .buttonStyle(.plain)
-                            .padding(.leading, 8)
+                    sidebarItem(tag: 2, title: "全部应用", icon: "tray.full")
+                    ForEach(store.getEnabledSources(), id: \.hashValue) { source in
+                        sidebarRow(
+                            title: source.name,
+                            icon: "folder",
+                            isSelected: selectedView == 200 && selectedSourceHash == source.hashValue
+                        ) {
+                            selectedSourceHash = source.hashValue
+                            selectedView = 200
                         }
                     }
                 }
             }
 
-            Spacer(minLength: 4)
-
-            // Bottom Quick Dock
-            VStack(spacing: 8) {
+            HStack(spacing: 8) {
                 Button {
-                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
-                        showQuickSearch = true
-                    }
+                    importLocalIPAFromSidebar()
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.caption2)
-                            .foregroundColor(.accentColor)
-                        Text("全局快搜应用")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
-                        Spacer()
-                        Text("⌘K")
-                            .font(.system(size: 10, weight: .bold, design: .monospaced))
-                            .foregroundColor(.secondary)
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
+                    Label("导入 IPA", systemImage: "plus").frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
-
-                HStack(spacing: 6) {
-                    Image(systemName: "command")
-                        .font(.caption2)
-                        .foregroundColor(.accentColor)
-                    Text("⌥Space 老板键隐藏应用")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
-
-                HStack(spacing: 8) {
-                    Button {
-                        importLocalIPAFromSidebar()
-                    } label: {
-                        Label("导入", systemImage: "plus")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-
-                    Button {
-                        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-                        NSApp.sendAction(Selector(("showPreferencesWindow:")), to: nil, from: nil)
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    .help("偏好设置")
-                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                Spacer(minLength: 0)
+                ProIconButton(icon: "gearshape", title: "偏好设置") { openSettingsWindow() }
             }
         }
-        .proGlassCard(cornerRadius: 20, padding: 12)
+        .padding(.horizontal, 12)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
+        .frame(maxHeight: .infinity)
+        .background(.ultraThinMaterial)
+        .background(Color.white.opacity(colorScheme == .dark ? 0.02 : 0.25))
+        .overlay(alignment: .trailing) {
+            Rectangle()
+                .fill(colorScheme == .dark ? Color.white.opacity(0.10) : Color.black.opacity(0.07))
+                .frame(width: 1)
+        }
+    }
+
+    private var sidebarToggle: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { sidebarCollapsed.toggle() }
+        } label: {
+            Image(systemName: "sidebar.left")
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+                .frame(width: 28, height: 26)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help(sidebarCollapsed ? "显示侧边栏" : "收起侧边栏")
+        .accessibilityLabel(sidebarCollapsed ? "显示侧边栏" : "收起侧边栏")
+    }
+
+    private var activeDownloadCount: Int {
+        proDownloads.tasks.filter {
+            $0.status == .downloading || $0.status == .sniffing
+                || $0.status == .extracting || $0.status == .installing || $0.status == .queued
+        }.count
     }
 
     // MARK: - Active Detail View
@@ -474,74 +331,68 @@ struct MainView: View {
         }
     }
 
-    private func sidebarSectionTitle(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundColor(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 2)
+    private func sidebarItem(tag: Int, title: String, icon: String,
+                             count: Int = 0, highlighted: Bool = false) -> some View {
+        sidebarRow(title: title, icon: icon, isSelected: selectedView == tag, count: count, highlighted: highlighted) {
+            selectedView = tag
+        }
     }
 
-    private func sidebarItem(tag: Int, title: String, icon: String, badge: String?, badgeColor: Color) -> some View {
-        let isSelected = (selectedView == tag)
-        return Button {
-            withAnimation(.spring(response: 0.24, dampingFraction: 0.85)) {
-                selectedView = tag
-            }
-        } label: {
-            HStack(spacing: 10) {
+    private func sidebarRow(title: String, icon: String, isSelected: Bool,
+                            count: Int = 0, highlighted: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
                 Image(systemName: icon)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(isSelected ? .white : .accentColor)
-                    .frame(width: 24, height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(isSelected
-                                ? LinearGradient(colors: [Color(red: 0.16, green: 0.56, blue: 0.99), Color(red: 0.48, green: 0.34, blue: 0.98)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                : LinearGradient(colors: [Color.accentColor.opacity(0.14), Color.accentColor.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                    )
-
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(isSelected ? ProTheme.accent : .secondary)
+                    .frame(width: 20)
                 Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
-                    .foregroundColor(.primary)
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .regular))
                     .lineLimit(1)
-
-                Spacer()
-
-                if let badge {
-                    Text(badge)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(badgeColor == .red ? .white : badgeColor)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(
-                            Capsule().fill(badgeColor == .red ? Color.red.opacity(0.88) : badgeColor.opacity(0.16))
-                        )
+                Spacer(minLength: 4)
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 11, weight: highlighted ? .semibold : .regular).monospacedDigit())
+                        .foregroundColor(highlighted ? .white : .secondary)
+                        .padding(.horizontal, highlighted ? 6 : 0)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(highlighted ? ProTheme.accent : .clear))
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
+            .padding(.horizontal, 9)
+            .frame(height: 32)
             .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(isSelected ? Color.white.opacity(colorScheme == .dark ? 0.12 : 0.62) : Color.clear)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(isSelected ? Color.white.opacity(colorScheme == .dark ? 0.14 : 0.80) : .clear)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .strokeBorder(isSelected ? Color.white.opacity(colorScheme == .dark ? 0.25 : 0.85) : Color.clear, lineWidth: 0.9)
-            )
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func configureMainWindowChrome() {
         DispatchQueue.main.async {
-            if let window = NSApplication.shared.windows.first {
+            if let window = NSApplication.shared.proMainWindow {
                 window.titleVisibility = .hidden
                 window.titlebarAppearsTransparent = true
                 window.styleMask.insert(.fullSizeContentView)
-                window.isMovableByWindowBackground = true
+                // Not movable by its background: AppKit would rebuild the draggable region from every
+                // visible card on each scroll step. The strip along the top still drags the window.
+                window.isMovableByWindowBackground = false
             }
         }
+    }
+
+    /// `showSettingsWindow:` no longer works on macOS 14+, and `SettingsLink` is unavailable on macOS 12.
+    /// The app menu's own Settings item (⌘,) works on all of them.
+    private func openSettingsWindow() {
+        guard let menu = NSApp.mainMenu?.items.first?.submenu,
+              let index = menu.items.firstIndex(where: {
+                  $0.keyEquivalent == "," && $0.keyEquivalentModifierMask == .command
+              }) else { return }
+        menu.performActionForItem(at: index)
     }
 
     private func importLocalIPAFromSidebar() {
@@ -551,13 +402,7 @@ struct MainView: View {
         panel.canChooseDirectories = false
         panel.prompt = "安装 IPA"
         if panel.runModal() == .OK, let url = panel.url {
-            Installer.install(ipaUrl: url, export: false) { installedURL in
-                Task { @MainActor in
-                    if installedURL != nil {
-                        apps.fetchApps()
-                    }
-                }
-            }
+            Installer.installAndRefresh(ipaUrl: url)
         }
     }
 }

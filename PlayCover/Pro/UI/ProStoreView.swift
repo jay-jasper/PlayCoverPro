@@ -12,32 +12,43 @@ struct ProStoreView: View {
     @ObservedObject var downloadEngine = ProDownloadEngine.shared
 
     @State private var searchText = ""
-    @State private var selectedCategory: String = "全部"
-    @State private var selectedSourceFilter: String = "全部源"
+    @State private var selectedCategory: String?
+    @State private var selectedSourceFilter: String?
     @State private var directLinksOnly = false
     @State private var showAddRepoSheet = false
     @State private var newRepoName = ""
     @State private var newRepoURL = ""
-    @State private var selectedApp: ProAggregatedApp?
-    @State private var directURLText = ""
+    @State private var detailTarget: ProStoreDetailTarget?
+    @State private var linkError: String?
 
-    private let regions = ["cn", "us", "hk", "jp"]
-
+    /// Sources disagree on capitalisation ("Games" / "games"), so each category is listed once.
     private var availableCategories: [String] {
-        let cats = Set(sourceEngine.aggregatedApps.compactMap(\.category).filter { !$0.isEmpty })
-        return ["全部"] + cats.sorted()
+        let names = Set(sourceEngine.aggregatedApps.compactMap(\.category).filter { !$0.isEmpty }).sorted()
+        return Dictionary(names.map { ($0.lowercased(), $0) }, uniquingKeysWith: { first, _ in first })
+            .values.sorted()
     }
 
     private var availableSourceNames: [String] {
-        let names = Set(sourceEngine.aggregatedApps.flatMap { $0.variants.map(\.sourceName) })
-        return ["全部源"] + names.sorted()
+        Set(sourceEngine.aggregatedApps.flatMap { $0.variants.map(\.sourceName) }).sorted()
+    }
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// A pasted package link. App Store links are looked up instead of downloaded.
+    private var isDownloadLink: Bool {
+        guard let url = URL(string: trimmedQuery), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", let host = url.host?.lowercased() else { return false }
+        return host != "apple.com" && !host.hasSuffix(".apple.com")
     }
 
     var filteredApps: [ProAggregatedApp] {
-        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let q = isDownloadLink ? "" : trimmedQuery.lowercased()
+        let category = selectedCategory?.lowercased()
         return sourceEngine.aggregatedApps.filter { app in
-            let matchesCat = (selectedCategory == "全部") || (app.category == selectedCategory)
-            let matchesSrc = (selectedSourceFilter == "全部源") || app.variants.contains(where: { $0.sourceName == selectedSourceFilter })
+            let matchesCat = category == nil || app.category?.lowercased() == category
+            let matchesSrc = selectedSourceFilter == nil || app.variants.contains(where: { $0.sourceName == selectedSourceFilter })
             let matchesDirect = !directLinksOnly || app.hasDirectDownload
             let matchesQuery = q.isEmpty
                 || app.name.lowercased().contains(q)
@@ -48,344 +59,61 @@ struct ProStoreView: View {
     }
 
     var body: some View {
-            VStack(spacing: 14) {
-                // Hero Glass Header
-                VStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        ProGlassHeader(
-                            icon: "sparkles.rectangle.stack.fill",
-                            title: "多源聚合商店",
-                            subtitle: storeSubtitle
-                        )
-                        Spacer()
-
-                        // Region Pill Selector
-                        HStack(spacing: 4) {
-                            ForEach(regions, id: \.self) { region in
-                                Button {
-                                    sourceEngine.selectedRegion = region
-                                } label: {
-                                    Text(region.uppercased())
-                                        .font(.caption2.weight(.bold))
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 4)
-                                        .background(
-                                            Capsule(style: .continuous)
-                                                .fill(sourceEngine.selectedRegion == region
-                                                    ? Color.accentColor
-                                                    : Color.clear)
-                                        )
-                                        .foregroundColor(sourceEngine.selectedRegion == region ? .white : .secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(3)
-                        .background(Capsule(style: .continuous).fill(.thinMaterial))
-                        .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
-
-                        Button {
-                            sourceEngine.reloadRulesFromDisk()
-                            Task { await sourceEngine.refreshAllSources() }
-                        } label: {
-                            Label("刷新", systemImage: "arrow.clockwise")
-                        }
-                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                        .disabled(sourceEngine.isLoading)
-                    }
-
-                    // Row 2: Floating Glass Search Bar + Secondary Actions
-                    HStack(spacing: 10) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundColor(.secondary)
-                            TextField("搜索多源应用，或按回车检索 App Store 多区元数据...", text: $searchText)
-                                .textFieldStyle(.plain)
-                                .font(.subheadline)
-                                .onSubmit {
-                                    Task { await sourceEngine.searchAppStoreCatalog(query: searchText) }
-                                }
-                            if !searchText.isEmpty {
-                                Button {
-                                    searchText = ""
-                                    sourceEngine.appStoreSearchResults = []
-                                } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .foregroundColor(.secondary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(.thinMaterial)
-                        )
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
-                        )
-
-                        Button {
-                            importLocalIPA()
-                        } label: {
-                            Label("导入 IPA", systemImage: "square.and.arrow.down")
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                        Button {
-                            showAddRepoSheet = true
-                        } label: {
-                            Label("管理源", systemImage: "plus.circle")
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    }
-
-                    HStack(spacing: 8) {
-                        Image(systemName: "link")
-                            .foregroundColor(.secondary)
-                        TextField("粘贴 IPA / ZIP 直链，回车一键下载安装", text: $directURLText)
-                            .textFieldStyle(.plain)
-                            .font(.subheadline)
-                            .onSubmit { enqueueDirectURL() }
-                        Button("下载安装") { enqueueDirectURL() }
-                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                            .disabled(directURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.thinMaterial)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
-                    )
-
-                    if availableSourceNames.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                Button {
-                                    directLinksOnly.toggle()
-                                } label: {
-                                    HStack(spacing: 4) {
-                                        Image(systemName: "bolt.fill").font(.caption2)
-                                        Text("仅看直链可装")
-                                    }
-                                    .font(.caption.weight(.semibold))
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(directLinksOnly ? Color.green.opacity(0.26) : Color.primary.opacity(0.06))
-                                    )
-                                    .foregroundColor(directLinksOnly ? .green : .secondary)
-                                    .overlay(
-                                        Capsule(style: .continuous)
-                                            .strokeBorder(directLinksOnly ? Color.green.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.8)
-                                    )
-                                }
-                                .buttonStyle(.plain)
-
-                                ForEach(availableSourceNames, id: \.self) { src in
-                                    Button {
-                                        selectedSourceFilter = src
-                                    } label: {
-                                        Text(src)
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 5)
-                                            .background(
-                                                Capsule(style: .continuous)
-                                                    .fill(selectedSourceFilter == src
-                                                        ? Color.purple.opacity(0.24)
-                                                        : Color.primary.opacity(0.06))
-                                            )
-                                            .overlay(
-                                                Capsule(style: .continuous)
-                                                    .strokeBorder(
-                                                        selectedSourceFilter == src ? Color.purple.opacity(0.55) : Color.white.opacity(0.16),
-                                                        lineWidth: 0.8
-                                                    )
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-
-                    if availableCategories.count > 1 {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 8) {
-                                ForEach(availableCategories, id: \.self) { cat in
-                                    Button {
-                                        selectedCategory = cat
-                                    } label: {
-                                        Text(cat)
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 11)
-                                            .padding(.vertical, 5)
-                                            .background(
-                                                Capsule(style: .continuous)
-                                                    .fill(selectedCategory == cat
-                                                        ? Color.accentColor.opacity(0.25)
-                                                        : Color.primary.opacity(0.06))
-                                            )
-                                            .overlay(
-                                                Capsule(style: .continuous)
-                                                    .strokeBorder(
-                                                        selectedCategory == cat ? Color.accentColor.opacity(0.5) : Color.white.opacity(0.16),
-                                                        lineWidth: 0.8
-                                                    )
-                                            )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                }
-                .proGlassCard(cornerRadius: 18, padding: 16)
-
-                if !sourceEngine.offlineSources.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundColor(.orange)
-                        Text("部分源加载失败（已自动隔离）: \(sourceEngine.offlineSources.keys.sorted().joined(separator: ", "))")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                        Spacer()
-                    }
-                    .proGlassCard(cornerRadius: 12, padding: 10)
-                }
-
-                // Content Area
-                if sourceEngine.isLoading && sourceEngine.aggregatedApps.isEmpty {
-                    VStack(spacing: 14) {
-                        ProgressView()
-                            .scaleEffect(1.1)
-                        Text("正在并发拉取多源目录与高清元数据...")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if filteredApps.isEmpty && sourceEngine.appStoreSearchResults.isEmpty {
-                    VStack(spacing: 16) {
-                        ZStack {
-                            Circle()
-                                .fill(Color.accentColor.opacity(0.14))
-                                .frame(width: 72, height: 72)
-                            Image(systemName: "sparkles.tv.fill")
-                                .font(.system(size: 30))
-                                .foregroundColor(.accentColor)
-                        }
-                        Text("尚未配置聚合包源")
-                            .font(.title3.weight(.semibold))
-                        Text("点「管理源」订阅 JSON 源，或粘贴直链 / 导入本地 .ipa。商店卡片可一键下载安装。")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                            .multilineTextAlignment(.center)
-                            .frame(maxWidth: 440)
-                        HStack(spacing: 10) {
-                            Button("添加 JSON 源") { showAddRepoSheet = true }
-                                .buttonStyle(ProGlassPrimaryButtonStyle())
-                            Button("导入本地 IPA") { importLocalIPA() }
-                                .buttonStyle(ProGlassSecondaryButtonStyle())
-                            Button("打开规则目录") {
-                                NSWorkspace.shared.open(ProPaths.sourceRulesDir)
-                            }
-                            .buttonStyle(ProGlassSecondaryButtonStyle())
-                        }
-                    }
-                    .proGlassCard(cornerRadius: 20, padding: 28)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .padding(24)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            if !filteredApps.isEmpty {
-                                HStack {
-                                    Text("聚合应用 (\(filteredApps.count))")
-                                        .font(.headline)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 4)
-
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 285), spacing: 14)], spacing: 14) {
-                                    let installedVersions = Dictionary(
-                                        AppsVM.shared.apps.map { ($0.info.bundleIdentifier, $0.info.bundleVersion) },
-                                        uniquingKeysWith: { first, _ in first }
-                                    )
-                                    ForEach(filteredApps) { app in
-                                        ProStoreAppCard(
-                                            app: app,
-                                            installedVersion: installedVersions[app.bundleID],
-                                            activeTask: downloadEngine.activeTask(for: app.bundleID)
-                                        ) { item in
-                                            downloadEngine.enqueue(item, autoInstall: true)
-                                        } onDetails: {
-                                            selectedApp = app
-                                        }
-                                    }
-                                }
-                            }
-
-                            if !sourceEngine.appStoreSearchResults.isEmpty {
-                                HStack {
-                                    Text("App Store 元数据参考 (\(sourceEngine.selectedRegion.uppercased()))")
-                                        .font(.headline)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 18)
-                                .padding(.top, 6)
-
-                                LazyVStack(spacing: 10) {
-                                    ForEach(sourceEngine.appStoreSearchResults, id: \.bundleId) { meta in
-                                        HStack(spacing: 12) {
-                                            AsyncImage(url: URL(string: meta.artworkUrl100 ?? "")) { img in
-                                                img.resizable().scaledToFill()
-                                            } placeholder: {
-                                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                    .fill(Color.secondary.opacity(0.18))
-                                            }
-                                            .frame(width: 48, height: 48)
-                                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                            .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
-
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(meta.trackName).font(.headline)
-                                                HStack(spacing: 6) {
-                                                    Text(meta.bundleId)
-                                                        .font(.caption2)
-                                                        .foregroundColor(.secondary)
-                                                    if let v = meta.version {
-                                                        ProGlassPill(text: "v\(v)", color: .blue)
-                                                    }
-                                                    if let g = meta.primaryGenreName {
-                                                        ProGlassPill(text: g, color: .purple)
-                                                    }
-                                                }
-                                            }
-                                            Spacer()
-                                            Button("复制 BundleID") {
-                                                NSPasteboard.general.clearContents()
-                                                NSPasteboard.general.setString(meta.bundleId, forType: .string)
-                                            }
-                                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                                        }
-                                        .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
-                                    }
-                                }
-                                .padding(.horizontal, 16)
-                            }
-                        }
-                        .padding(.bottom, 24)
-                    }
+        // Filtering walks the whole catalog; evaluate it once per render
+        let filteredApps = self.filteredApps
+        ProPage(title: "聚合商店", subtitle: storeSubtitle) {
+            if sourceEngine.isLoading { ProgressView().controlSize(.small) }
+            ProIconButton(icon: "arrow.clockwise", title: "刷新所有源") {
+                sourceEngine.reloadRulesFromDisk()
+                Task { await sourceEngine.refreshAllSources() }
+            }
+            .disabled(sourceEngine.isLoading)
+            Button { showAddRepoSheet = true } label: { Label("管理源", systemImage: "square.stack.3d.up") }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+        } filters: {
+            ProSearchField(
+                placeholder: "搜索应用，或粘贴 IPA 直链",
+                text: $searchText,
+                icon: isDownloadLink ? "link" : "magnifyingglass",
+                onSubmit: submitQuery,
+                onClear: { sourceEngine.clearAppStoreSearch() }
+            ) {
+                if !trimmedQuery.isEmpty {
+                    Button(isDownloadLink ? "下载安装" : "查 App Store", action: submitQuery)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
                 }
             }
+            if availableCategories.count > 1 {
+                ProFilterMenu(allTitle: "全部分类", options: availableCategories, selection: $selectedCategory)
+            }
+            if availableSourceNames.count > 1 {
+                ProFilterMenu(allTitle: "全部源", options: availableSourceNames, selection: $selectedSourceFilter)
+            }
+            ProMoreMenu {
+                Toggle("只看直链应用", isOn: $directLinksOnly)
+                Picker("App Store 地区", selection: $sourceEngine.selectedRegion) {
+                    ForEach(ProAppStoreCatalog.regions, id: \.code) { Text($0.name).tag($0.code) }
+                }
+            }
+        } content: {
+            VStack(spacing: 10) {
+                if let linkError {
+                    ProNotice(icon: "exclamationmark.triangle", text: linkError, color: .orange) { EmptyView() }
+                }
+                if !sourceEngine.offlineSources.isEmpty {
+                    ProNotice(
+                        icon: "exclamationmark.triangle",
+                        text: "\(sourceEngine.offlineSources.count) 个源加载失败：\(sourceEngine.offlineSources.keys.sorted().joined(separator: "、"))",
+                        color: .orange
+                    ) {
+                        Button("查看") { showAddRepoSheet = true }
+                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                    }
+                }
+                results(filteredApps)
+            }
+        }
         .sheet(isPresented: $showAddRepoSheet) {
             ProSourceManagerSheet(
                 newRepoName: $newRepoName,
@@ -393,37 +121,134 @@ struct ProStoreView: View {
                 isPresented: $showAddRepoSheet
             )
         }
-        .sheet(item: $selectedApp) { app in
-            ProStoreAppDetailSheet(app: app) { item in
-                selectedApp = nil
-                downloadEngine.enqueue(item, autoInstall: true)
+        .sheet(item: $detailTarget) { target in
+            ProStoreAppDetailSheet(target: target) { item in
+                detailTarget = nil
+                // The sniffer may need to present its own sheet once this one is gone
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    downloadEngine.enqueue(item, autoInstall: true)
+                }
             }
         }
-        .sheet(item: $downloadEngine.activeSnifferTask) { task in
-            ProWebDownloadSnifferSheet(taskItem: task)
-        }
         .onAppear {
-            if sourceEngine.aggregatedApps.isEmpty {
-                Task { await sourceEngine.refreshAllSources() }
+            Task { await sourceEngine.refreshIfStale() }
+        }
+        .onChange(of: searchText) { _ in linkError = nil }
+        .onChange(of: sourceEngine.selectedRegion) { _ in
+            if hasAppStoreSection {
+                Task { await sourceEngine.searchAppStoreCatalog(query: searchText) }
             }
         }
     }
 
+    @ViewBuilder
+    private func results(_ filteredApps: [ProAggregatedApp]) -> some View {
+        if !filteredApps.isEmpty || hasAppStoreSection {
+            ProPageScroll {
+                VStack(alignment: .leading, spacing: 12) {
+                    if hasAppStoreSection { appStoreSection }
+                    if !filteredApps.isEmpty { appGrid(filteredApps) }
+                }
+            }
+        } else if !sourceEngine.aggregatedApps.isEmpty {
+            ProEmptyState(icon: "magnifyingglass", title: "没有符合条件的应用", message: "清除筛选，或按回车到 App Store 查找应用信息。") {
+                Button("清除筛选") { clearFilters() }.buttonStyle(ProGlassPrimaryButtonStyle())
+            }
+        } else if sourceEngine.isLoading {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("正在加载源…").font(.callout).foregroundColor(.secondary)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ProEmptyState(icon: "square.stack.3d.up", title: "还没有可用的源", message: "添加 JSON 源后，就能在这里浏览和安装应用。") {
+                Button("管理源") { showAddRepoSheet = true }.buttonStyle(ProGlassPrimaryButtonStyle())
+                Button("导入 IPA") { importLocalIPA() }.buttonStyle(ProGlassSecondaryButtonStyle())
+            }
+        }
+    }
+
+    private func appGrid(_ filteredApps: [ProAggregatedApp]) -> some View {
+        let installedVersions = Dictionary(
+            AppsVM.shared.apps.map { ($0.info.bundleIdentifier, $0.info.bundleVersion) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 10)], spacing: 10) {
+            ForEach(filteredApps) { app in
+                ProStoreAppCard(
+                    app: app,
+                    installedVersion: installedVersions[app.bundleID],
+                    activeTask: downloadEngine.activeTask(for: app.bundleID)
+                ) { item in
+                    downloadEngine.enqueue(item, autoInstall: true)
+                } onDetails: {
+                    detailTarget = ProStoreDetailTarget(app: app)
+                }
+            }
+        }
+    }
+
+    private var appStoreSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("App Store · \(ProAppStoreCatalog.regionName(sourceEngine.selectedRegion))").font(.headline)
+                if sourceEngine.isSearchingAppStore { ProgressView().controlSize(.small) }
+                Text("仅供查看信息").font(.caption).foregroundColor(.secondary)
+                Spacer()
+                ProIconButton(icon: "xmark", title: "关闭 App Store 结果") { sourceEngine.clearAppStoreSearch() }
+            }
+            if let message = sourceEngine.appStoreSearchMessage {
+                Text(message).font(.caption).foregroundColor(.secondary)
+            }
+            LazyVStack(spacing: 8) {
+                ForEach(sourceEngine.appStoreSearchResults) { listing in
+                    ProAppStoreResultRow(listing: listing) {
+                        detailTarget = ProStoreDetailTarget(
+                            listing: listing,
+                            app: sourceEngine.aggregatedApps.first { $0.bundleID == listing.bundleId }
+                        )
+                    }
+                }
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private func submitQuery() {
+        guard !trimmedQuery.isEmpty else { return }
+        guard isDownloadLink else {
+            Task { await sourceEngine.searchAppStoreCatalog(query: searchText) }
+            return
+        }
+        if let error = downloadEngine.enqueueDirectURL(trimmedQuery) {
+            linkError = error
+        } else {
+            searchText = ""
+        }
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        selectedCategory = nil
+        selectedSourceFilter = nil
+        directLinksOnly = false
+    }
+
+    private var hasAppStoreSection: Bool {
+        !sourceEngine.appStoreSearchResults.isEmpty
+            || sourceEngine.appStoreSearchMessage != nil
+            || sourceEngine.isSearchingAppStore
+    }
+
     private var storeSubtitle: String {
         var parts = [
-            "已索引 \(sourceEngine.aggregatedApps.count) 款应用",
-            "\(sourceEngine.totalEnabledSourcesCount) 个已启用源"
+            "\(sourceEngine.aggregatedApps.count) 款应用",
+            "\(sourceEngine.totalEnabledSourcesCount) 个源"
         ]
         if let refreshed = sourceEngine.lastRefreshAt {
             parts.append("更新于 \(refreshed.formatted(date: .omitted, time: .shortened))")
         }
         return parts.joined(separator: " · ")
-    }
-
-    private func enqueueDirectURL() {
-        if downloadEngine.enqueueDirectURL(directURLText) == nil {
-            directURLText = ""
-        }
     }
 
     private func importLocalIPA() {
@@ -433,13 +258,7 @@ struct ProStoreView: View {
         panel.canChooseDirectories = false
         panel.prompt = "安装 IPA"
         if panel.runModal() == .OK, let url = panel.url {
-            Installer.install(ipaUrl: url, export: false) { installedURL in
-                Task { @MainActor in
-                    if installedURL != nil {
-                        AppsVM.shared.fetchApps()
-                    }
-                }
-            }
+            Installer.installAndRefresh(ipaUrl: url)
         }
     }
 }
@@ -452,73 +271,48 @@ private struct ProStoreAppCard: View {
     let onDetails: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            AsyncImage(url: app.iconURL) { img in
-                img.resizable().scaledToFill()
-            } placeholder: {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [Color.blue.opacity(0.28), Color.purple.opacity(0.28)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    Image(systemName: "app.fill")
-                        .font(.title2)
-                        .foregroundColor(.white.opacity(0.85))
-                }
-            }
-            .frame(width: 56, height: 56)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
+        HStack(spacing: 11) {
+            ProRemoteIcon(url: app.iconURL, size: 48)
 
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(app.name)
-                    .font(.headline)
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    ProGlassPill(text: "v\(app.latestVersion)", color: .blue)
-                    ProGlassPill(
-                        text: app.hasDirectDownload ? "直链" : "网页",
-                        color: app.hasDirectDownload ? .green : .purple,
-                        icon: app.hasDirectDownload ? "bolt.fill" : "safari"
-                    )
-                    if app.variants.count > 1 {
-                        ProGlassPill(text: "\(app.variants.count) 源", color: .teal)
-                    }
-                }
-                if let cat = app.category {
-                    Text(cat)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
+                Text(details)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
 
-            Spacer()
+            Spacer(minLength: 6)
 
-            VStack(spacing: 6) {
-                if let task = activeTask {
-                    ProLiveTaskButton(task: task)
-                } else {
-                    Button(installButtonTitle) {
-                        onInstall(app.recommendedVariant)
-                    }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                }
-
-                if app.variants.count > 1 {
-                    Button("切换源") {
-                        onDetails()
-                    }
+            if let task = activeTask {
+                ProLiveTaskButton(task: task)
+            } else {
+                Button(installButtonTitle) { onInstall(app.recommendedVariant) }
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+            }
+        }
+        .proGlassCard(cornerRadius: 12, padding: 11, interactive: true)
+        .onTapGesture { onDetails() }
+        .contextMenu {
+            Button("查看详情", action: onDetails)
+            if app.variants.count > 1 {
+                Menu("选择源安装") {
+                    ForEach(app.variants) { item in
+                        Button("\(item.sourceName) · v\(item.version)") { onInstall(item) }
+                    }
                 }
             }
         }
-        .proGlassCard(cornerRadius: 16, padding: 13, interactive: true)
-        .onTapGesture { onDetails() }
+    }
+
+    private var details: String {
+        var parts = ["v\(app.latestVersion)"]
+        if let category = app.category, !category.isEmpty { parts.append(category) }
+        if app.variants.count > 1 { parts.append("\(app.variants.count) 个源") }
+        if !app.hasDirectDownload { parts.append("网页下载") }
+        return parts.joined(separator: " · ")
     }
 
     private var installButtonTitle: String {
@@ -556,70 +350,138 @@ private struct ProLiveTaskButton: View {
             }
             return ByteCountFormatter.string(fromByteCount: max(0, task.completedBytes), countStyle: .file)
         case .paused: return "继续"
-        case .extracting: return "安装中"
+        case .extracting: return "解包中"
+        case .installing: return "安装中"
         case .completed: return "已下载"
         case .failed: return "重试"
         }
     }
 }
 
+private struct ProStoreDetailTarget: Identifiable {
+    let bundleID: String
+    let name: String
+    let iconURL: URL?
+    /// Packages from subscribed sources; nil when only the App Store knows the app.
+    let app: ProAggregatedApp?
+    let listing: ProAppStoreListing?
+    var id: String { bundleID }
+
+    init(app: ProAggregatedApp) {
+        bundleID = app.bundleID
+        name = app.name
+        iconURL = app.iconURL
+        self.app = app
+        listing = nil
+    }
+
+    init(listing: ProAppStoreListing, app: ProAggregatedApp?) {
+        bundleID = listing.bundleId
+        name = listing.trackName
+        iconURL = listing.iconURL
+        self.app = app
+        self.listing = listing
+    }
+}
+
+private struct ProAppStoreResultRow: View {
+    let listing: ProAppStoreListing
+    let onDetails: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ProRemoteIcon(url: listing.iconURL, size: 42)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(listing.trackName).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text([
+                    listing.version.map { "v\($0)" },
+                    listing.category,
+                    listing.minimumOsVersion.map { "iOS \($0)+" },
+                    listing.bundleId
+                ].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Button("复制 BundleID") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(listing.bundleId, forType: .string)
+            }
+            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+        }
+        .proGlassCard(cornerRadius: 12, padding: 10, interactive: true)
+        .onTapGesture(perform: onDetails)
+    }
+}
+
 private struct ProStoreAppDetailSheet: View {
-    let app: ProAggregatedApp
+    let target: ProStoreDetailTarget
     let onInstall: (ProStoreAppItem) -> Void
     @Environment(\.dismiss) var dismiss
 
     var body: some View {
         ProGlassCanvas {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
+                HStack(spacing: 12) {
+                    ProRemoteIcon(url: target.iconURL)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(app.name).font(.title2.weight(.bold))
-                        Text(app.bundleID).font(.caption).foregroundColor(.secondary)
+                        Text(target.name).font(.title2.weight(.bold)).lineLimit(1)
+                        Text(target.bundleID).font(.caption).foregroundColor(.secondary).textSelection(.enabled)
                     }
                     Spacer()
                     Button("关闭") { dismiss() }
                         .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                 }
 
-                if let notes = app.releaseNotes, !notes.isEmpty {
-                    ScrollView {
-                        Text(notes)
-                            .font(.callout)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .frame(maxHeight: 110)
-                    .proGlassCard(cornerRadius: 12, padding: 12)
-                }
-
-                Text("可用包源与版本 (\(app.variants.count))")
-                    .font(.headline)
-
                 ScrollView {
-                    LazyVStack(spacing: 10) {
-                        ForEach(app.variants) { item in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(item.sourceName) — v\(item.version)")
-                                        .font(.subheadline.weight(.semibold))
-                                    Text(item.downloadSpec.primaryURL.absoluteString)
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                        .lineLimit(1)
-                                }
-                                Spacer()
-                                Button("下载安装") {
-                                    onInstall(item)
-                                }
-                                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                            }
-                            .proGlassCard(cornerRadius: 12, padding: 10, interactive: true)
-                        }
+                    VStack(alignment: .leading, spacing: 14) {
+                        packages
+                        ProAppStoreInfoView(bundleID: target.bundleID, preloaded: target.listing)
                     }
+                    .padding(.bottom, 8)
                 }
             }
             .padding(18)
         }
-        .frame(width: 580, height: 440)
+        .frame(width: 680, height: 640)
+    }
+
+    @ViewBuilder
+    private var packages: some View {
+        if let app = target.app {
+            if let notes = app.releaseNotes, !notes.isEmpty {
+                Text(notes)
+                    .font(.callout)
+                    .lineLimit(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .proGlassCard(cornerRadius: 12, padding: 12)
+            }
+            Text("可用包源与版本 (\(app.variants.count))").font(.headline)
+            LazyVStack(spacing: 10) {
+                ForEach(app.variants) { item in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(item.sourceName) — v\(item.version)")
+                                .font(.subheadline.weight(.semibold))
+                            Text(item.downloadSpec.primaryURL.absoluteString)
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button("下载安装") { onInstall(item) }
+                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    }
+                    .proGlassCard(cornerRadius: 12, padding: 10, interactive: true)
+                }
+            }
+        } else {
+            Text("已订阅的源里没有这个应用，以下仅为 App Store 公开信息。")
+                .font(.caption)
+                .foregroundColor(.secondary)
+        }
     }
 }
 
@@ -636,50 +498,30 @@ private struct ProSourceManagerSheet: View {
     var body: some View {
         ProGlassCanvas {
             VStack(alignment: .leading, spacing: 14) {
-                VStack(spacing: 10) {
-                    HStack {
-                        ProGlassHeader(
-                            icon: "globe.badge.chevron.backward",
-                            title: "多源订阅管理",
-                            subtitle: "统一管理 JSON 源、原生源与规则源，支持导入导出和健康状态"
-                        )
-                        Spacer(minLength: 12)
-                        Button("完成") { isPresented = false }
-                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                    }
-                    HStack(spacing: 8) {
-                        Button(showBulkImport ? "收起批量" : "批量导入") {
-                            withAnimation(.spring(response: 0.22)) { showBulkImport.toggle() }
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                        Button("补齐推荐源") {
-                            sourceEngine.restoreDefaultRepos()
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                        Spacer()
-                    }
-                }
-
                 HStack(spacing: 8) {
-                    Button("全部启用") { sourceEngine.setAllCustomReposEnabled(true) }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("全部停用") { sourceEngine.setAllCustomReposEnabled(false) }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("导出源列表") { exportRepos() }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("导入源列表") { importRepos() }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("打开规则目录") {
-                        NSWorkspace.shared.open(ProPaths.sourceRulesDir)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("管理源").font(.title3.weight(.bold))
+                        Text("开关、添加或删除商店使用的源").font(.caption).foregroundColor(.secondary)
                     }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Spacer()
-                    Button("立即刷新") {
+                    Spacer(minLength: 12)
+                    ProIconButton(icon: "arrow.clockwise", title: "立即刷新") {
                         sourceEngine.reloadRulesFromDisk()
                         Task { await sourceEngine.refreshAllSources() }
                     }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                     .disabled(sourceEngine.isLoading)
+                    ProMoreMenu {
+                        Button(showBulkImport ? "收起批量添加" : "批量添加…") { showBulkImport.toggle() }
+                        Button("补齐推荐源") { sourceEngine.restoreDefaultRepos() }
+                        Divider()
+                        Button("全部启用") { sourceEngine.setAllCustomReposEnabled(true) }
+                        Button("全部停用") { sourceEngine.setAllCustomReposEnabled(false) }
+                        Divider()
+                        Button("导入源列表…") { importRepos() }
+                        Button("导出源列表…") { exportRepos() }
+                        Button("打开规则目录") { NSWorkspace.shared.open(ProPaths.sourceRulesDir) }
+                    }
+                    Button("完成") { isPresented = false }
+                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
 
                 if let message = managerMessage ?? sourceEngine.lastActionMessage {
@@ -733,6 +575,21 @@ private struct ProSourceManagerSheet: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        Text("内置源")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.secondary)
+
+                        sourceRow(
+                            title: ProGitHubReleasesProvider.sourceName,
+                            subtitle: "\(ProSourceEngine.defaultGitHubReleaseRepos.count) 个开源项目的官方发布页",
+                            enabled: sourceEngine.isGitHubSourceEnabled,
+                            health: sourceEngine.sourceHealth[ProGitHubReleasesProvider.sourceID],
+                            onToggle: {
+                                sourceEngine.isGitHubSourceEnabled.toggle()
+                                Task { await sourceEngine.refreshAllSources() }
+                            }
+                        )
+
                         Text("自定义 JSON 源 (\(sourceEngine.customRepos.count))")
                             .font(.subheadline.weight(.semibold))
                             .foregroundColor(.secondary)
@@ -840,7 +697,7 @@ private struct ProSourceManagerSheet: View {
         enabled: Bool,
         health: ProSourceHealth?,
         onToggle: @escaping () -> Void,
-        onDelete: @escaping () -> Void
+        onDelete: (() -> Void)? = nil
     ) -> some View {
         HStack {
             Toggle("", isOn: Binding(
@@ -854,13 +711,18 @@ private struct ProSourceManagerSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.subheadline.weight(.semibold))
                 Text(subtitle).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                if enabled, let error = health?.lastError {
+                    Text(error).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                }
             }
             Spacer()
             healthPills(health)
-            Button(action: onDelete) {
-                Image(systemName: "trash")
+            if let onDelete {
+                Button(action: onDelete) {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
             }
-            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
         }
         .proGlassCard(cornerRadius: 12, padding: 10)
     }

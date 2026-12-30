@@ -58,6 +58,27 @@ public struct ProRuntimeInputPreset: Codable, Equatable, Sendable {
     }
 }
 
+extension ProRuntimeInputPreset {
+    /// Missing keys fall back to their defaults, so adding an option does not invalidate saved presets.
+    public init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        safeMode = try values.decodeIfPresent(Bool.self, forKey: .safeMode) ?? safeMode
+        scrollMode = try values.decodeIfPresent(String.self, forKey: .scrollMode) ?? scrollMode
+        scrollSpeed = try values.decodeIfPresent(Double.self, forKey: .scrollSpeed) ?? scrollSpeed
+        invertScroll = try values.decodeIfPresent(Bool.self, forKey: .invertScroll) ?? invertScroll
+        rightClickAction = try values.decodeIfPresent(String.self, forKey: .rightClickAction) ?? rightClickAction
+        escToBack = try values.decodeIfPresent(Bool.self, forKey: .escToBack) ?? escToBack
+        pinchZoomEnabled = try values.decodeIfPresent(Bool.self, forKey: .pinchZoomEnabled) ?? pinchZoomEnabled
+        cmdWHidesWindow = try values.decodeIfPresent(Bool.self, forKey: .cmdWHidesWindow) ?? cmdWHidesWindow
+        fixMacShortcuts = try values.decodeIfPresent(Bool.self, forKey: .fixMacShortcuts) ?? fixMacShortcuts
+        fileBridgeEnabled = try values.decodeIfPresent(Bool.self, forKey: .fileBridgeEnabled) ?? fileBridgeEnabled
+        macrosEnabled = try values.decodeIfPresent(Bool.self, forKey: .macrosEnabled) ?? macrosEnabled
+        floatingToolbarEnabled = try values.decodeIfPresent(Bool.self, forKey: .floatingToolbarEnabled)
+            ?? floatingToolbarEnabled
+    }
+}
+
 public struct ProMacroPointDTO: Codable, Equatable, Sendable {
     public var x: Double
     public var y: Double
@@ -164,7 +185,7 @@ final class ProPresetEngine: ObservableObject {
     @Published var userPresets: [String: ProAppPreset] = [:]
 
     /// Built-in domestic app presets (Tier 1: Exact BundleID, Tier 2: Category, Tier 3: Global Default)
-    static let builtInExactPresets: [String: ProAppPreset] = [
+    nonisolated static let builtInExactPresets: [String: ProAppPreset] = [
         "com.tencent.jkchess": ProAppPreset(
             id: "builtin.jkchess",
             displayName: "金铲铲之战 (可拖动超清桌面窗口)",
@@ -303,7 +324,7 @@ final class ProPresetEngine: ObservableObject {
         )
     ]
 
-    static let builtInCategoryPresets: [ProAppCategory: ProAppPreset] = [
+    nonisolated static let builtInCategoryPresets: [ProAppCategory: ProAppPreset] = [
         .social: ProAppPreset(id: "cat.social", displayName: "社交默认模板", category: .social, iosDeviceModel: "iPhone15,3", windowWidth: 450, windowHeight: 900),
         .shortVideo: ProAppPreset(id: "cat.shortVideo", displayName: "短视频默认模板", category: .shortVideo, iosDeviceModel: "iPhone15,3", windowWidth: 430, windowHeight: 932, input: ProRuntimeInputPreset(scrollMode: "touchEmulated", scrollSpeed: 1.9)),
         .video: ProAppPreset(id: "cat.video", displayName: "影音横屏模板", category: .video, iosDeviceModel: "iPad13,8", windowWidth: 1280, windowHeight: 800, resizableAspectRatioWidth: 16, resizableAspectRatioHeight: 10),
@@ -380,8 +401,54 @@ final class ProPresetEngine: ObservableObject {
         return merged
     }
 
+    /// Window and device options can also be edited in the native app settings. Takes those edits over
+    /// as customizations, otherwise re-applying the saved preset would silently revert them.
+    nonisolated static func absorbingNativeChanges(
+        _ preset: ProAppPreset,
+        native: AppSettingsData,
+        defaults: AppSettingsData = AppSettingsData()
+    ) -> ProAppPreset {
+        func window(_ data: AppSettingsData) -> [Int] {
+            [data.windowWidth, data.windowHeight, data.resolution,
+             data.resizableAspectRatioWidth, data.resizableAspectRatioHeight, data.floatingWindow ? 1 : 0]
+        }
+        func device(_ data: AppSettingsData) -> [String] {
+            [data.iosDeviceModel, "\(data.customScaler)", "\(data.bypass)"]
+        }
+        // Untouched defaults mean the settings file was removed or reset, not that they were chosen
+        guard window(native) != window(defaults) || device(native) != device(defaults) else { return preset }
+
+        var result = preset
+        result.windowWidth = native.windowWidth
+        result.windowHeight = native.windowHeight
+        result.resolutionMode = native.resolution
+        result.resizableAspectRatioWidth = native.resizableAspectRatioWidth
+        result.resizableAspectRatioHeight = native.resizableAspectRatioHeight
+        result.floatingWindow = native.floatingWindow
+        if result != preset { result.customizedKeys.insert("window") }
+
+        let withWindow = result
+        result.iosDeviceModel = native.iosDeviceModel
+        result.customScaler = native.customScaler
+        result.bypass = native.bypass
+        if result != withWindow { result.customizedKeys.insert("device") }
+        return result
+    }
+
+    /// The preset currently in effect for an installed app.
+    func effectivePreset(for app: PlayApp) -> ProAppPreset {
+        let bid = app.info.bundleIdentifier
+        if let saved = userPresets[bid] {
+            return Self.absorbingNativeChanges(saved, native: app.settings.settings)
+        }
+        return Self.resolvePreset(bundleID: bid, category: inferCategory(for: app), userPresets: userPresets)
+    }
+
     func applyPresetIfNeeded(for app: PlayApp, category: ProAppCategory? = nil, isUpgrade: Bool) {
         let bid = app.info.bundleIdentifier
+        if let saved = userPresets[bid] {
+            userPresets[bid] = Self.absorbingNativeChanges(saved, native: app.settings.settings)
+        }
         let inferredCategory = category ?? inferCategory(for: app)
         let incoming = Self.resolvePreset(bundleID: bid, category: inferredCategory, userPresets: [:])
         let finalPreset: ProAppPreset

@@ -91,12 +91,11 @@ struct PlayCoverApp: App {
                     SoundDeviceService.shared.prepareSoundDevice()
                     NotifyService.shared.allowNotify()
                     DispatchQueue.main.async {
-                        if let window = NSApplication.shared.windows.first {
+                        if let window = NSApplication.shared.proMainWindow {
                             window.titleVisibility = .hidden
                             window.titlebarAppearsTransparent = true
                             window.styleMask.insert(.fullSizeContentView)
-                            window.isMovableByWindowBackground = true
-                            window.backgroundColor = .clear
+                            window.backgroundColor = .windowBackgroundColor
                         }
                     }
                 }

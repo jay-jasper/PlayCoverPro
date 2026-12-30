@@ -9,6 +9,47 @@ import Foundation
 
 class Installer {
 
+    /// Runs installs one at a time. They share `InstallVM.shared` and, for the same app, the same
+    /// destination, so overlapping installs corrupt each other's progress and output.
+    @MainActor private static var installTail: Task<URL?, Never>?
+
+    @MainActor
+    static func installAsync(ipaUrl: URL, export: Bool = false) async -> URL? {
+        let previous = installTail
+        let task = Task { @MainActor () -> URL? in
+            _ = await previous?.value
+            // Checked before anything is unpacked or asked
+            let isEncrypted = await Task.detached(priority: .userInitiated) {
+                ProIPAInspector.isEncrypted(ipa: ipaUrl)
+            }.value
+            if isEncrypted {
+                Log.shared.error("\(ipaUrl.lastPathComponent): \(ProIPAInspector.encryptedMessage)")
+                return nil
+            }
+            return await withCheckedContinuation { continuation in
+                performInstall(ipaUrl: ipaUrl, export: export) { continuation.resume(returning: $0) }
+            }
+        }
+        installTail = task
+        return await task.value
+    }
+
+    @MainActor
+    static func installAndRefresh(ipaUrl: URL) {
+        Task {
+            if await installAsync(ipaUrl: ipaUrl) != nil {
+                AppsVM.shared.fetchApps()
+            }
+        }
+    }
+
+    /// Every install and export goes through the queue above, whichever entry point starts it.
+    static func install(ipaUrl: URL, export: Bool, returnCompletion: @escaping (URL?) -> Void) {
+        Task { @MainActor in
+            returnCompletion(await installAsync(ipaUrl: ipaUrl, export: export))
+        }
+    }
+
     static func installPlayToolsPopup() -> Bool {
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("alert.install.injectPlayToolsQuestion", comment: "")
@@ -45,7 +86,7 @@ class Installer {
     }
 
     // swiftlint:disable:next function_body_length
-    static func install(ipaUrl: URL, export: Bool, returnCompletion: @escaping (URL?) -> Void) {
+    private static func performInstall(ipaUrl: URL, export: Bool, returnCompletion: @escaping (URL?) -> Void) {
         // If (the option key is held or the install playtools popup settings is true) and its not an export,
         //    then show the installer dialog
         let installPlayTools: Bool

@@ -170,7 +170,8 @@ struct AppLibraryView: View {
     }
 
     private func installApp(_ url: URL) {
-        Installer.install(ipaUrl: url, export: false, returnCompletion: { _ in
+        Installer.install(ipaUrl: url, export: false, returnCompletion: { installed in
+            guard installed != nil else { return }
             Task { @MainActor in
                 appsVM.fetchApps()
                 NotifyService.shared.notify(

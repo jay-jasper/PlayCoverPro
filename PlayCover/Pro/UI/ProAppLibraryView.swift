@@ -21,6 +21,7 @@ struct ProAppLibraryView: View {
     @State private var showKeymapSheet = false
     @State private var isTargetedForDrop = false
     @State private var statusBanner: String?
+    @State private var appPendingUninstall: PlayApp?
 
     private var displayedApps: [PlayApp] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -36,18 +37,39 @@ struct ProAppLibraryView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            headerBar
-            bannerView
-            if displayedApps.isEmpty {
-                emptyStateView
-            } else {
-                appsContentView
+        ProPage(title: "App 库", subtitle: "已安装 \(appsVM.apps.count) 款 · 拖入 .ipa 即可安装") {
+            ProIconButton(icon: "arrow.clockwise", title: "刷新") { appsVM.fetchApps() }
+            Button { selectIPAFile() } label: { Label("导入 IPA", systemImage: "plus") }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+        } filters: {
+            ProSearchField(placeholder: "搜索名称或 Bundle ID", text: $searchText)
+            ProSegmentedControl(selection: $isGrid, segments: [
+                ProSegment(value: true, title: "网格", icon: "square.grid.2x2"),
+                ProSegment(value: false, title: "列表", icon: "list.bullet")
+            ])
+        } content: {
+            VStack(spacing: 10) {
+                bannerView
+                if displayedApps.isEmpty {
+                    emptyStateView
+                } else {
+                    appsContentView
+                }
             }
         }
         .overlay(dropOverlay)
         .onDrop(of: [.fileURL], isTargeted: $isTargetedForDrop) { providers in
             handleIPADrop(providers: providers)
+        }
+        .alert(
+            "卸载「\(appPendingUninstall?.name ?? "")」？",
+            isPresented: uninstallBinding,
+            presenting: appPendingUninstall
+        ) { app in
+            Button("卸载", role: .destructive) { app.deleteApp() }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("应用会被删除，沙盒数据（登录态与存档）会保留，重新安装后可继续使用。")
         }
         .sheet(isPresented: $showSettingsSheet) {
             if let app = selectedApp {
@@ -61,151 +83,50 @@ struct ProAppLibraryView: View {
         }
     }
 
-    private var headerBar: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                ProGlassHeader(
-                    icon: "square.grid.2x2.fill",
-                    title: "App 库",
-                    subtitle: "已安装 \(appsVM.apps.count) 款 iOS 应用 · 双击启动，拖拽 .ipa 到窗口即可安装",
-                    gradient: [
-                        Color(red: 0.20, green: 0.56, blue: 0.99),
-                        Color(red: 0.14, green: 0.76, blue: 0.80)
-                    ]
-                )
-                Spacer(minLength: 12)
-
-                Button {
-                    appsVM.fetchApps()
-                } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                Button {
-                    selectIPAFile()
-                } label: {
-                    Label("导入 IPA", systemImage: "plus")
-                }
-                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-            }
-
-            HStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                    TextField("搜索已安装的 iOS 应用或 Bundle ID...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
-
-                HStack(spacing: 3) {
-                    Button {
-                        withAnimation(.spring(response: 0.22)) { isGrid = true }
-                    } label: {
-                        Image(systemName: "square.grid.2x2")
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(isGrid ? Color.accentColor.opacity(0.26) : Color.clear))
-                    }
-                    .buttonStyle(.plain)
-
-                    Button {
-                        withAnimation(.spring(response: 0.22)) { isGrid = false }
-                    } label: {
-                        Image(systemName: "list.bullet")
-                            .font(.caption)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(!isGrid ? Color.accentColor.opacity(0.26) : Color.clear))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(3)
-                .background(Capsule(style: .continuous).fill(.thinMaterial))
-                .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
-            }
-        }
-        .proGlassCard(cornerRadius: 18, padding: 16)
+    private var uninstallBinding: Binding<Bool> {
+        Binding(get: { appPendingUninstall != nil }, set: { if !$0 { appPendingUninstall = nil } })
     }
 
     @ViewBuilder
     private var bannerView: some View {
         if let pending = watchService.pendingIPAs.first {
-            HStack(spacing: 10) {
-                Image(systemName: "arrow.down.doc.fill").foregroundColor(.green)
-                Text("监听目录发现新 IPA：\(pending.fileName) (\(ByteCountFormatter.string(fromByteCount: pending.sizeBytes, countStyle: .file)))")
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                Spacer()
-                Button("立即安装") { watchService.installDetected(pending) }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            ProNotice(
+                icon: "arrow.down.doc",
+                text: "发现新 IPA：\(pending.fileName)（\(ByteCountFormatter.string(fromByteCount: pending.sizeBytes, countStyle: .file))）"
+            ) {
                 Button("忽略") { watchService.dismissDetected(pending) }
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                Button("安装") { watchService.installDetected(pending) }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
             }
-            .proGlassCard(cornerRadius: 12, padding: 10)
         }
 
         if let banner = statusBanner {
-            HStack(spacing: 8) {
-                Image(systemName: "sparkles").foregroundColor(.accentColor)
-                Text(banner).font(.caption)
-                Spacer()
-                Button { statusBanner = nil } label: {
-                    Image(systemName: "xmark").font(.caption2)
-                }
-                .buttonStyle(.plain)
+            ProNotice(icon: "info.circle", text: banner) {
+                ProIconButton(icon: "xmark", title: "关闭") { statusBanner = nil }
             }
-            .proGlassCard(cornerRadius: 12, padding: 10)
         }
     }
 
+    @ViewBuilder
     private var emptyStateView: some View {
-        VStack {
-            Spacer(minLength: 0)
-            VStack(spacing: 16) {
-                ZStack {
-                    Circle()
-                        .fill(Color.accentColor.opacity(0.14))
-                        .frame(width: 72, height: 72)
-                    Image(systemName: "plus.app.fill")
-                        .font(.system(size: 32))
-                        .foregroundColor(.accentColor)
-                }
-                Text(appsVM.apps.isEmpty ? "还没有安装任何 iOS 应用" : "没有找到匹配的应用")
-                    .font(.title3.weight(.semibold))
-                Text("将本地 .ipa 文件直接拖放到此窗口，或前往左侧「多源聚合商店」搜索一键下载安装。")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 360)
-                Button("选择本地 IPA 安装") {
-                    selectIPAFile()
-                }
-                .buttonStyle(ProGlassPrimaryButtonStyle())
+        if appsVM.apps.isEmpty {
+            ProEmptyState(icon: "plus.app", title: "还没有安装应用", message: "把 .ipa 拖到这里，或到聚合商店下载安装。") {
+                Button("选择 IPA 文件") { selectIPAFile() }
+                    .buttonStyle(ProGlassPrimaryButtonStyle())
             }
-            .frame(maxWidth: 440)
-            .proGlassCard(cornerRadius: 20, padding: 30)
-            Spacer(minLength: 0)
+        } else {
+            ProEmptyState(icon: "magnifyingglass", title: "没有匹配的应用", message: "换个名称或 Bundle ID 试试。") {
+                Button("清除搜索") { searchText = "" }
+                    .buttonStyle(ProGlassSecondaryButtonStyle())
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var appsContentView: some View {
-        ScrollView {
+        ProPageScroll {
             if isGrid {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158, maximum: 200), spacing: 14)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 12)], alignment: .leading, spacing: 12) {
                     ForEach(displayedApps, id: \.info.bundleIdentifier) { app in
                         ProAppGridCard(
                             app: app,
@@ -225,16 +146,17 @@ struct ProAppLibraryView: View {
                             onClone: { createClone(app) },
                             onOpenSandbox: { ProCloneEngine.shared.openSandboxDocuments(for: app.info.bundleIdentifier) },
                             onClearCache: {
-                                ProCloneEngine.shared.clearCacheKeepingLogin(for: app.info.bundleIdentifier)
-                                statusBanner = "已清理 \(app.name) 缓存（保留登录态）"
+                                Task {
+                                    statusBanner = await ProCloneEngine.shared.clearCacheKeepingLogin(
+                                        for: app.info.bundleIdentifier, name: app.name)
+                                }
                             },
-                            onDelete: { app.deleteApp() }
+                            onDelete: { appPendingUninstall = app }
                         )
                     }
                 }
-                .padding(.bottom, 12)
             } else {
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: 8) {
                     ForEach(displayedApps, id: \.info.bundleIdentifier) { app in
                         ProAppListCard(
                             app: app,
@@ -245,11 +167,10 @@ struct ProAppLibraryView: View {
                             },
                             onOpenSandbox: { ProCloneEngine.shared.openSandboxDocuments(for: app.info.bundleIdentifier) },
                             onClone: { createClone(app) },
-                            onDelete: { app.deleteApp() }
+                            onDelete: { appPendingUninstall = app }
                         )
                     }
                 }
-                .padding(.bottom, 12)
             }
         }
     }
@@ -286,33 +207,19 @@ struct ProAppLibraryView: View {
         panel.canChooseDirectories = false
         panel.prompt = "安装 IPA"
         if panel.runModal() == .OK, let url = panel.url {
-            Installer.install(ipaUrl: url, export: false) { installedURL in
-                Task { @MainActor in
-                    if installedURL != nil {
-                        appsVM.fetchApps()
-                    }
-                }
-            }
+            Installer.installAndRefresh(ipaUrl: url)
         }
     }
 
     private func handleIPADrop(providers: [NSItemProvider]) -> Bool {
-        for provider in providers where provider.canLoadObject(ofClass: URL.self) {
+        let ipaProviders = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+        for provider in ipaProviders {
             _ = provider.loadObject(ofClass: URL.self) { url, _ in
                 guard let url, url.pathExtension.lowercased() == "ipa" else { return }
-                DispatchQueue.main.async {
-                    Installer.install(ipaUrl: url, export: false) { installedURL in
-                        Task { @MainActor in
-                            if installedURL != nil {
-                                appsVM.fetchApps()
-                            }
-                        }
-                    }
-                }
+                Task { @MainActor in Installer.installAndRefresh(ipaUrl: url) }
             }
-            return true
         }
-        return false
+        return !ipaProviders.isEmpty
     }
 }
 
@@ -336,63 +243,65 @@ private struct ProAppGridCard: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            ZStack(alignment: .topTrailing) {
-                Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 72, height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
-                    .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
+            Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
+                .resizable()
+                .scaledToFit()
+                .frame(width: 68, height: 68)
+                .padding(.top, 4)
 
-                if isPinned {
-                    Image(systemName: "star.fill")
-                        .font(.caption)
-                        .foregroundColor(.yellow)
-                        .padding(4)
-                        .background(Circle().fill(.ultraThinMaterial))
-                        .offset(x: 8, y: -6)
-                } else if isClone {
-                    ProGlassPill(text: "多开", color: .purple)
-                        .offset(x: 8, y: -4)
-                }
-            }
-
-            VStack(spacing: 3) {
+            VStack(spacing: 2) {
                 Text(app.name)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
-                Text("v\(app.info[string: "CFBundleShortVersionString"] ?? app.info.bundleVersion)")
-                    .font(.caption2)
+                Text((isClone ? "多开 · " : "") + "v\(app.info[string: "CFBundleShortVersionString"] ?? app.info.bundleVersion)")
+                    .font(.caption)
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
 
-            Button("启动") {
-                onLaunch()
+            HStack(spacing: 6) {
+                Button("启动", action: onLaunch)
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                ProMoreMenu { menuItems }
             }
-            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
         }
         .frame(maxWidth: .infinity)
-        .proGlassCard(cornerRadius: 18, padding: 14, interactive: true)
+        .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
+        .overlay(alignment: .topTrailing) {
+            if isPinned {
+                Image(systemName: "star.fill")
+                    .font(.system(size: 11))
+                    .foregroundColor(.orange)
+                    .padding(10)
+                    .accessibilityLabel("已置顶")
+            }
+        }
         .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(isSelected ? Color.accentColor.opacity(0.75) : Color.clear, lineWidth: 1.5)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isSelected ? ProTheme.accent.opacity(0.7) : Color.clear, lineWidth: 1.5)
         )
         .onTapGesture(count: 2) { onLaunch() }
-        .onTapGesture(count: 1) { onSelect() }
+        // Simultaneous, or selecting would wait for the double-click interval to pass
+        .simultaneousGesture(TapGesture().onEnded { onSelect() })
         .contextMenu {
             Button("启动应用", action: onLaunch)
-            Button(isPinned ? "取消星标置顶" : "星标置顶", action: onTogglePin)
-            Button("应用设置", action: onSettings)
-            Button("键位映射", action: onKeymap)
-            Divider()
-            if !isClone {
-                Button("创建多开隔离副本", action: onClone)
-            }
-            Button("在 Finder 中打开沙盒目录", action: onOpenSandbox)
-            Button("清理缓存（保留登录态）", action: onClearCache)
-            Divider()
-            Button("卸载应用", role: .destructive, action: onDelete)
+            menuItems
         }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button(isPinned ? "取消置顶" : "置顶", action: onTogglePin)
+        Button("应用设置", action: onSettings)
+        Button("键位映射", action: onKeymap)
+        Divider()
+        if !isClone {
+            Button("创建多开副本", action: onClone)
+        }
+        Button("打开沙盒目录", action: onOpenSandbox)
+        Button("清理缓存（保留登录态）", action: onClearCache)
+        Divider()
+        Button("卸载应用", role: .destructive, action: onDelete)
     }
 }
 
@@ -408,30 +317,29 @@ private struct ProAppListCard: View {
         HStack(spacing: 12) {
             Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
                 .resizable()
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-                .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+                .frame(width: 40, height: 40)
 
-            VStack(alignment: .leading, spacing: 3) {
-                Text(app.name).font(.headline)
-                HStack(spacing: 6) {
-                    Text(app.info.bundleIdentifier).font(.caption2).foregroundColor(.secondary)
-                    ProGlassPill(text: "v\(app.info[string: "CFBundleShortVersionString"] ?? app.info.bundleVersion)", color: .blue)
-                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(app.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text("v\(app.info[string: "CFBundleShortVersionString"] ?? app.info.bundleVersion) · \(app.info.bundleIdentifier)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
             Spacer()
-            Button("沙盒") { onOpenSandbox() }
-                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-            if !app.info.bundleIdentifier.contains(".pcclone.") {
-                Button("多开") { onClone() }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-            }
-            Button("设置") { onSettings() }
-                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
             Button("启动") { onLaunch() }
                 .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            ProMoreMenu {
+                Button("应用设置", action: onSettings)
+                if !app.info.bundleIdentifier.contains(".pcclone.") {
+                    Button("创建多开副本", action: onClone)
+                }
+                Button("打开沙盒目录", action: onOpenSandbox)
+                Divider()
+                Button("卸载应用", role: .destructive, action: onDelete)
+            }
         }
-        .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
+        .proGlassCard(cornerRadius: 12, padding: 10, interactive: true)
         .onTapGesture(count: 2) { onLaunch() }
         .contextMenu {
             Button("卸载应用", role: .destructive, action: onDelete)

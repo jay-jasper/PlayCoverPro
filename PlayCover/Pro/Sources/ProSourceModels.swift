@@ -33,6 +33,11 @@ public struct ProStoreAppItem: Identifiable, Codable, Hashable, Sendable {
     public var releaseNotes: String?
     public var updatedAt: Date?
 
+    public var isDirectDownload: Bool {
+        if case .direct = downloadSpec { return true }
+        return false
+    }
+
     public init(
         bundleID: String,
         name: String,
@@ -74,20 +79,22 @@ public struct ProAggregatedApp: Identifiable, Hashable, Sendable {
     public var releaseNotes: String?
     public var variants: [ProStoreAppItem]
 
+    /// `variants` is sorted newest first. A direct link only wins among variants of the newest version,
+    /// otherwise an outdated direct link would hide an available update.
     public var recommendedVariant: ProStoreAppItem {
-        // Prefer direct .ipa download links over web landing pages when versions match
-        variants.first(where: {
-            if case .direct = $0.downloadSpec { return true }
-            return false
-        }) ?? variants.first!
+        let newest = variants[0]
+        return variants.first(where: {
+            $0.isDirectDownload && !ProSemVer.isVersion(
+                newest.version,
+                newerThan: $0.version,
+                candidateBuild: newest.buildNumber,
+                currentBuild: $0.buildNumber
+            )
+        }) ?? newest
     }
 
-    public var hasDirectDownload: Bool {
-        variants.contains {
-            if case .direct = $0.downloadSpec { return true }
-            return false
-        }
-    }
+    /// Whether the variant that would actually be installed is a direct link.
+    public var hasDirectDownload: Bool { recommendedVariant.isDirectDownload }
 }
 
 public struct ProSourceRule: Codable, Identifiable, Hashable, Sendable {
@@ -244,13 +251,22 @@ public struct ProSemVer: Comparable, Sendable {
 
     public init(_ string: String) {
         self.raw = string
-        let cleaned = string
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "^[vV]", with: "", options: .regularExpression)
-        let numericPart = cleaned.split(separator: "-").first.map(String.init) ?? cleaned
-        self.components = numericPart
-            .split(separator: ".")
-            .map { Int($0.filter(\.isNumber)) ?? 0 }
+        var cleaned = Substring(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let first = cleaned.first, first == "v" || first == "V" {
+            cleaned = cleaned.dropFirst()
+        }
+        let numericPart = cleaned.split(separator: "-").first ?? cleaned
+        // Only the leading run of digits counts: "3b4" is 3, not 34
+        self.components = numericPart.split(separator: ".").map { part in
+            let digits = part.drop(while: { !$0.isASCII || !$0.isNumber })
+                .prefix(while: { $0.isASCII && $0.isNumber })
+            return Int(digits) ?? 0
+        }
+    }
+
+    /// Consistent with `<`: ignores the raw spelling and trailing zeros ("v1.2" == "1.2.0").
+    public static func == (lhs: ProSemVer, rhs: ProSemVer) -> Bool {
+        !(lhs < rhs) && !(rhs < lhs)
     }
 
     public static func < (lhs: ProSemVer, rhs: ProSemVer) -> Bool {

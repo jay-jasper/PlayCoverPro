@@ -6,16 +6,19 @@
 import AppKit
 import Carbon
 import Foundation
+import SwiftUI
 
 @MainActor
-final class ProMenuBarController: NSObject {
+final class ProMenuBarController: NSObject, NSPopoverDelegate {
     static let shared = ProMenuBarController()
 
     private var statusItem: NSStatusItem?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
     private var bossHiddenApps: [NSRunningApplication] = []
-    private var isBossHidden = false
+    private let state = ProMenuBarState()
+    private var popover: NSPopover?
+    private var outsideClickMonitor: Any?
 
     func start() {
         setupStatusItem()
@@ -29,74 +32,96 @@ final class ProMenuBarController: NSObject {
             btn.image = NSImage(systemSymbolName: "gamecontroller.fill", accessibilityDescription: "PlayCover Pro")
             btn.image?.isTemplate = true
         }
+        item.button?.target = self
+        item.button?.action = #selector(togglePanel)
         statusItem = item
-        rebuildMenu()
     }
 
-    func rebuildMenu() {
-        let menu = NSMenu()
-
-        let openMain = NSMenuItem(title: "打开 PlayCover Pro 主窗口", action: #selector(showMainWindow), keyEquivalent: "")
-        openMain.target = self
-        menu.addItem(openMain)
-
-        let bossTitle = isBossHidden ? "恢复已隐藏的 iOS 应用 (⌥Space)" : "老板键：一键隐藏所有 iOS 应用 (⌥Space)"
-        let bossItem = NSMenuItem(title: bossTitle, action: #selector(toggleBossKey), keyEquivalent: "")
-        bossItem.target = self
-        menu.addItem(bossItem)
-
-        menu.addItem(.separator())
-
-        let appsHeader = NSMenuItem(title: "快速启动应用", action: nil, keyEquivalent: "")
-        appsHeader.isEnabled = false
-        menu.addItem(appsHeader)
-
-        let installedApps = AppsVM.shared.apps.prefix(15)
-        if installedApps.isEmpty {
-            let empty = NSMenuItem(title: "暂无已安装应用", action: nil, keyEquivalent: "")
-            empty.isEnabled = false
-            menu.addItem(empty)
+    // MARK: - Panel
+    @objc private func togglePanel() {
+        if popover != nil {
+            closePanel()
         } else {
-            for app in installedApps {
-                let appItem = NSMenuItem(title: app.name, action: #selector(launchAppFromMenu(_:)), keyEquivalent: "")
-                appItem.target = self
-                appItem.representedObject = app
-                menu.addItem(appItem)
-            }
+            openPanel()
         }
-
-        menu.addItem(.separator())
-
-        let refreshItem = NSMenuItem(title: "刷新菜单列表", action: #selector(refreshMenu), keyEquivalent: "r")
-        refreshItem.target = self
-        menu.addItem(refreshItem)
-
-        let quitItem = NSMenuItem(title: "退出 PlayCover Pro", action: #selector(quitApp), keyEquivalent: "q")
-        quitItem.target = self
-        menu.addItem(quitItem)
-
-        statusItem?.menu = menu
     }
 
-    @objc private func showMainWindow() {
+    private func openPanel() {
+        guard let button = statusItem?.button else { return }
+        updateRunningApps()
+        let panel = ProMenuBarPanel(
+            state: state,
+            onLaunch: { [weak self] app in
+                self?.closePanel()
+                self?.launchOrActivate(app)
+            },
+            onOpenMain: { [weak self] in
+                self?.closePanel()
+                self?.showMainWindow()
+            },
+            onToggleHidden: { [weak self] in
+                self?.closePanel()
+                self?.toggleBossKey()
+            },
+            onQuit: { NSApp.terminate(nil) }
+        )
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.animates = false
+        popover.delegate = self
+        popover.contentViewController = NSHostingController(rootView: panel)
+        self.popover = popover
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // Key, so that Esc closes it and the search field takes typing
+        popover.contentViewController?.view.window?.makeKey()
+        popover.contentViewController?.view.window?.makeFirstResponder(nil)
+        // A transient popover does not notice clicks in other apps while this app is inactive
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated { self?.closePanel() }
+        }
+    }
+
+    private func closePanel() {
+        popover?.close()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        popover = nil
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
+    }
+
+    private func runningManagedApps() -> [NSRunningApplication] {
+        let installed = Set(AppsVM.shared.apps.map { $0.info.bundleIdentifier })
+        return NSWorkspace.shared.runningApplications.filter { app in
+            app.bundleIdentifier.map(installed.contains) ?? false
+        }
+    }
+
+    private func updateRunningApps() {
+        state.running = Set(runningManagedApps().compactMap(\.bundleIdentifier))
+        // Apps that were hidden and then quit leave nothing to bring back
+        bossHiddenApps.removeAll { $0.isTerminated }
+        state.isHidden = !bossHiddenApps.isEmpty
+    }
+
+    private func launchOrActivate(_ app: PlayApp) {
+        if let running = runningManagedApps().first(where: { $0.bundleIdentifier == app.info.bundleIdentifier }) {
+            running.unhide()
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        Task { await app.launch() }
+    }
+
+    @objc func showMainWindow() {
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first?.makeKeyAndOrderFront(nil)
-    }
-
-    @objc private func refreshMenu() {
-        AppsVM.shared.fetchApps()
-        rebuildMenu()
-    }
-
-    @objc private func launchAppFromMenu(_ sender: NSMenuItem) {
-        guard let app = sender.representedObject as? PlayApp else { return }
-        Task {
-            await app.launch()
+        if let window = NSApp.proMainWindow, window.isVisible || window.isMiniaturized {
+            window.makeKeyAndOrderFront(nil)
+        } else {
+            // The window was closed: a reopen event makes SwiftUI create a new one
+            NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: .init())
         }
-    }
-
-    @objc private func quitApp() {
-        NSApp.terminate(nil)
     }
 
     // MARK: - Global Boss Key (Option + Space)
@@ -133,26 +158,22 @@ final class ProMenuBarController: NSObject {
         )
     }
 
-    @objc func toggleBossKey() {
-        let managedBundleIDs = Set(AppsVM.shared.apps.map { $0.info.bundleIdentifier })
-
-        if isBossHidden {
-            for running in bossHiddenApps where !running.isTerminated {
-                running.unhide()
-            }
+    func toggleBossKey() {
+        updateRunningApps()
+        if state.isHidden {
+            bossHiddenApps.forEach { $0.unhide() }
             bossHiddenApps.removeAll()
-            isBossHidden = false
         } else {
-            let runningManaged = NSWorkspace.shared.runningApplications.filter { app in
-                guard let bid = app.bundleIdentifier else { return false }
-                return managedBundleIDs.contains(bid)
-            }
-            for running in runningManaged {
-                running.hide()
-            }
-            bossHiddenApps = runningManaged
-            isBossHidden = true
+            bossHiddenApps = runningManagedApps()
+            bossHiddenApps.forEach { $0.hide() }
         }
-        rebuildMenu()
+        state.isHidden = !bossHiddenApps.isEmpty
+    }
+}
+
+extension NSApplication {
+    /// `windows.first` can be the status item's window, which must not be styled or brought to front.
+    var proMainWindow: NSWindow? {
+        windows.first { $0.canBecomeMain && !($0 is NSPanel) }
     }
 }

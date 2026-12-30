@@ -37,7 +37,12 @@ final class ProContainerManager: ObservableObject {
             .appendingPathComponent("Library/Containers/\(bundleID)/Data", isDirectory: true)
     }
 
-    func scanDiskUsage(for bundleIDs: [String]) async {
+    private static func isRunning(_ bundleID: String) -> Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+    }
+
+    /// - Parameter merging: keep the statistics of apps that are not part of this scan.
+    func scanDiskUsage(for bundleIDs: [String], merging: Bool = false) async {
         isScanning = true
         defer { isScanning = false }
 
@@ -54,17 +59,25 @@ final class ProContainerManager: ObservableObject {
             return map
         }.value
 
-        statsByBundleID = result
+        if merging {
+            statsByBundleID.merge(result) { _, new in new }
+        } else {
+            statsByBundleID = result
+        }
     }
 
     func slimAllCaches(for bundleIDs: [String]) async -> Int64 {
         isBusy = true
         defer { isBusy = false }
 
+        // Deleting tmp files under a running app can break it
+        let running = Set(bundleIDs.filter(Self.isRunning))
+        let targets = bundleIDs.filter { !running.contains($0) }
+
         let freed = await Task.detached(priority: .userInitiated) { () -> Int64 in
             var totalFreed: Int64 = 0
             let fm = FileManager.default
-            for bid in bundleIDs {
+            for bid in targets {
                 let dataDir = fm.homeDirectoryForCurrentUser
                     .appendingPathComponent("Library/Containers/\(bid)/Data", isDirectory: true)
                 let dirs = [
@@ -72,12 +85,13 @@ final class ProContainerManager: ObservableObject {
                     dataDir.appendingPathComponent("tmp")
                 ]
                 for dir in dirs {
-                    totalFreed += Self.directorySize(at: dir)
+                    let before = Self.directorySize(at: dir)
                     if let items = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
                         for item in items {
                             try? fm.removeItem(at: item)
                         }
                     }
+                    totalFreed += max(0, before - Self.directorySize(at: dir))
                 }
             }
             return totalFreed
@@ -86,6 +100,7 @@ final class ProContainerManager: ObservableObject {
         await scanDiskUsage(for: bundleIDs)
         let formatted = ByteCountFormatter.string(fromByteCount: freed, countStyle: .file)
         statusMessage = "一键瘦身完成，共释放 \(formatted) 缓存（所有登录态已保留）"
+            + (running.isEmpty ? "" : "，已跳过 \(running.count) 个运行中的应用")
         return freed
     }
 
@@ -128,6 +143,10 @@ final class ProContainerManager: ObservableObject {
     }
 
     func restoreContainerWithPanel(bundleID: String, appName: String) {
+        guard !Self.isRunning(bundleID) else {
+            statusMessage = "\(appName) 正在运行，请退出后再恢复存档"
+            return
+        }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.zip]
         panel.allowsMultipleSelection = false
@@ -137,6 +156,16 @@ final class ProContainerManager: ObservableObject {
         guard panel.runModal() == .OK, let archiveURL = panel.url else { return }
 
         let dataURL = containerDataURL(for: bundleID)
+        if FileManager.default.fileExists(atPath: dataURL.path) {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "用存档覆盖 \(appName) 的现有数据？"
+            alert.informativeText = "当前的登录态、存档和设置会被「\(archiveURL.lastPathComponent)」替换，无法撤销。如需保留，请先导出一份存档。"
+            alert.addButton(withTitle: "取消")
+            alert.addButton(withTitle: "覆盖并恢复").hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+
         isBusy = true
         statusMessage = "正在恢复 \(appName) 沙盒数据..."
         Task {
@@ -160,12 +189,11 @@ final class ProContainerManager: ObservableObject {
                         throw NSError(domain: "ProContainerManager", code: Int(proc.terminationStatus), userInfo: [NSLocalizedDescriptionKey: "解压恢复失败"])
                     }
 
-                    if fm.fileExists(atPath: dataURL.path) {
-                        try fm.removeItem(at: dataURL)
-                    }
-                    try fm.moveItem(at: tmpRestore, to: dataURL)
+                    try? fm.removeItem(at: tmpRestore.appendingPathComponent("__MACOSX"))
+                    let restoredData = try ProContainerArchive.dataRoot(inExtracted: tmpRestore)
+                    try ProFileSwap.replace(dataURL, with: restoredData)
                 }.value
-                await scanDiskUsage(for: [bundleID])
+                await scanDiskUsage(for: [bundleID], merging: true)
                 statusMessage = "已成功恢复 \(appName) 的沙盒存档！"
             } catch {
                 statusMessage = "恢复失败: \(error.localizedDescription)"

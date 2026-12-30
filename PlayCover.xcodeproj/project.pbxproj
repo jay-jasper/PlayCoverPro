@@ -99,6 +99,7 @@
 		53154BC20145F9F9514EB008 /* ProDownloadEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */; };
 		C1D7E894A5F8AD6F24D46A0F /* ProWebDownloadSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */; };
 		C0F052D339E81A60178B382E /* ProMenuBarController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */; };
+		7E2B5D90A1C64F3E88D20B01 /* ProMenuBarPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E2B5D90A1C64F3E88D20B02 /* ProMenuBarPanel.swift */; };
 		DBC3715E00C8A52EBEC2644A /* ProPresetEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */; };
 		97235AA1AEC91E6D7B87B539 /* ProPaths.swift in Sources */ = {isa = PBXBuildFile; fileRef = 30EA68C20C91D33E3BA627A3 /* ProPaths.swift */; };
 		8AA0B607C0B56BB08B1B0B76 /* ProSourceEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8A37CEE7566C8CC13CEBE9F /* ProSourceEngine.swift */; };
@@ -115,6 +116,12 @@
 		A2100970CA3C825AA6C34629 /* ProContainerManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49DA9A76F8C71C48C5CB28F1 /* ProContainerManager.swift */; };
 		E6AB322E8934BA729A81F14F /* ProWatchFolderService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 962E38C11D0143D2CBC5EDBA /* ProWatchFolderService.swift */; };
 		75EECB2A68D5F021A024770D /* ProQuickSearchPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5FA7BC57053B504AB4F6098 /* ProQuickSearchPalette.swift */; };
+		4E61233BE113A97066EE3C46 /* ProFileOps.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2ADE27C57C10B3BA1F69BAD4 /* ProFileOps.swift */; };
+		B7BF81E50CAFCACFEDB64C4E /* ProDownloadStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 492C2CDB87F64DADD42A980E /* ProDownloadStore.swift */; };
+		BC53DAAA13967F7C66BA9F2D /* ProIPAInspector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32EA1F737B05E8580C685C2F /* ProIPAInspector.swift */; };
+		D348C5AA6163B29110D5C109 /* ProAppStoreCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EC960FF2C406095BD4A7CE7 /* ProAppStoreCatalog.swift */; };
+		73812933F93D419FBFE8D503 /* ProAppStoreInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1FE46C2E6DA673D79A0D612F /* ProAppStoreInfoView.swift */; };
+		823C216B61CA8F871D56CFE9 /* ProRemoteIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04A778FC72FDAB070C62A779 /* ProRemoteIcon.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -231,6 +238,7 @@
 		916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProDownloadEngine.swift"; path = "Downloads/ProDownloadEngine.swift"; sourceTree = "<group>"; };
 		2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProWebDownloadSniffer.swift"; path = "Downloads/ProWebDownloadSniffer.swift"; sourceTree = "<group>"; };
 		D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProMenuBarController.swift"; path = "MenuBar/ProMenuBarController.swift"; sourceTree = "<group>"; };
+		7E2B5D90A1C64F3E88D20B02 /* ProMenuBarPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProMenuBarPanel.swift"; path = "MenuBar/ProMenuBarPanel.swift"; sourceTree = "<group>"; };
 		1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProPresetEngine.swift"; path = "Presets/ProPresetEngine.swift"; sourceTree = "<group>"; };
 		30EA68C20C91D33E3BA627A3 /* ProPaths.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProPaths.swift"; path = "ProPaths.swift"; sourceTree = "<group>"; };
 		C8A37CEE7566C8CC13CEBE9F /* ProSourceEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProSourceEngine.swift"; path = "Sources/ProSourceEngine.swift"; sourceTree = "<group>"; };
@@ -247,6 +255,12 @@
 		49DA9A76F8C71C48C5CB28F1 /* ProContainerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProContainerManager.swift"; path = "Services/ProContainerManager.swift"; sourceTree = "<group>"; };
 		962E38C11D0143D2CBC5EDBA /* ProWatchFolderService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProWatchFolderService.swift"; path = "Services/ProWatchFolderService.swift"; sourceTree = "<group>"; };
 		A5FA7BC57053B504AB4F6098 /* ProQuickSearchPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProQuickSearchPalette.swift"; path = "UI/ProQuickSearchPalette.swift"; sourceTree = "<group>"; };
+		2ADE27C57C10B3BA1F69BAD4 /* ProFileOps.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProFileOps.swift"; path = "Services/ProFileOps.swift"; sourceTree = "<group>"; };
+		492C2CDB87F64DADD42A980E /* ProDownloadStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProDownloadStore.swift"; path = "Downloads/ProDownloadStore.swift"; sourceTree = "<group>"; };
+		32EA1F737B05E8580C685C2F /* ProIPAInspector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProIPAInspector.swift"; path = "Services/ProIPAInspector.swift"; sourceTree = "<group>"; };
+		4EC960FF2C406095BD4A7CE7 /* ProAppStoreCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProAppStoreCatalog.swift"; path = "Sources/ProAppStoreCatalog.swift"; sourceTree = "<group>"; };
+		1FE46C2E6DA673D79A0D612F /* ProAppStoreInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProAppStoreInfoView.swift"; path = "UI/ProAppStoreInfoView.swift"; sourceTree = "<group>"; };
+		04A778FC72FDAB070C62A779 /* ProRemoteIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProRemoteIcon.swift"; path = "UI/ProRemoteIcon.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -490,6 +504,12 @@
 		84D07C045952B999FE75608D /* Pro */ = {
 			isa = PBXGroup;
 			children = (
+				04A778FC72FDAB070C62A779 /* ProRemoteIcon.swift */,
+				1FE46C2E6DA673D79A0D612F /* ProAppStoreInfoView.swift */,
+				4EC960FF2C406095BD4A7CE7 /* ProAppStoreCatalog.swift */,
+				32EA1F737B05E8580C685C2F /* ProIPAInspector.swift */,
+				492C2CDB87F64DADD42A980E /* ProDownloadStore.swift */,
+				2ADE27C57C10B3BA1F69BAD4 /* ProFileOps.swift */,
 				A5FA7BC57053B504AB4F6098 /* ProQuickSearchPalette.swift */,
 				962E38C11D0143D2CBC5EDBA /* ProWatchFolderService.swift */,
 				49DA9A76F8C71C48C5CB28F1 /* ProContainerManager.swift */,
@@ -507,6 +527,7 @@
 				30EA68C20C91D33E3BA627A3 /* ProPaths.swift */,
 				1A6BA45C1258EA7190CFAE45 /* ProPresetEngine.swift */,
 				D7E4DC1D459BD9C34EC5D7EE /* ProMenuBarController.swift */,
+				7E2B5D90A1C64F3E88D20B02 /* ProMenuBarPanel.swift */,
 				2C011F8ED5170D908EC52C8B /* ProWebDownloadSniffer.swift */,
 				916DED6AFAF7D4D0CCB066E4 /* ProDownloadEngine.swift */,
 				98281224FF76713808FCD77F /* ProCloneEngine.swift */,
@@ -709,6 +730,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				823C216B61CA8F871D56CFE9 /* ProRemoteIcon.swift in Sources */,
+				73812933F93D419FBFE8D503 /* ProAppStoreInfoView.swift in Sources */,
+				D348C5AA6163B29110D5C109 /* ProAppStoreCatalog.swift in Sources */,
+				BC53DAAA13967F7C66BA9F2D /* ProIPAInspector.swift in Sources */,
+				B7BF81E50CAFCACFEDB64C4E /* ProDownloadStore.swift in Sources */,
+				4E61233BE113A97066EE3C46 /* ProFileOps.swift in Sources */,
 				75EECB2A68D5F021A024770D /* ProQuickSearchPalette.swift in Sources */,
 				E6AB322E8934BA729A81F14F /* ProWatchFolderService.swift in Sources */,
 				A2100970CA3C825AA6C34629 /* ProContainerManager.swift in Sources */,
@@ -726,6 +753,7 @@
 				97235AA1AEC91E6D7B87B539 /* ProPaths.swift in Sources */,
 				DBC3715E00C8A52EBEC2644A /* ProPresetEngine.swift in Sources */,
 				C0F052D339E81A60178B382E /* ProMenuBarController.swift in Sources */,
+				7E2B5D90A1C64F3E88D20B01 /* ProMenuBarPanel.swift in Sources */,
 				C1D7E894A5F8AD6F24D46A0F /* ProWebDownloadSniffer.swift in Sources */,
 				53154BC20145F9F9514EB008 /* ProDownloadEngine.swift in Sources */,
 				877DA6879B576E0BC4DE52EB /* ProCloneEngine.swift in Sources */,

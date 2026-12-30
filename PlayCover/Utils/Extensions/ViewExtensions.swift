@@ -7,12 +7,9 @@ import SwiftUI
 
 extension View {
     func toastOverlay<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        #if compiler(>=6.2)
-        if #available(macOS 26.0, *) {
-            return self.safeAreaBar(edge: .bottom, content: content)
-        }
-        #endif
-        return self.overlay(content: content)
+        // Must float above the content. ToastView contains a flexible Spacer, so as a safe area bar
+        // it would claim half of the window even when there is nothing to show.
+        overlay(alignment: .bottom, content: content)
     }
 
     func toastBackground() -> some View {

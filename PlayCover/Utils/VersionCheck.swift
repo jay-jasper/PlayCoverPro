@@ -53,6 +53,10 @@ final class VersionCheck: ObservableObject {
     }
 
     func checkUpdateAlert(myApp: PlayApp, storeApp: SourceAppsData) async -> Bool {
+        // A second launch while a prompt is open would drop the first continuation and hang that launch
+        if continuation != nil { resolvePrompt(.cancel) }
+        // The prompt lives in the main window, which may be closed when launching from the menu bar
+        ProMenuBarController.shared.showMainWindow()
         let action: ProLaunchUpdateAction = await withCheckedContinuation { cont in
             self.continuation = cont
             self.pendingPrompt = ProLaunchUpdatePrompt(

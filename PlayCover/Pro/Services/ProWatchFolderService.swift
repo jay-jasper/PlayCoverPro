@@ -106,14 +106,7 @@ final class ProWatchFolderService: ObservableObject {
 
     func installDetected(_ item: ProDetectedIPA) {
         pendingIPAs.removeAll { $0.id == item.id }
-        Installer.install(ipaUrl: item.url, export: false) { installedURL in
-            Task { @MainActor in
-                if installedURL != nil {
-                    AppsVM.shared.fetchApps()
-                    ProMenuBarController.shared.rebuildMenu()
-                }
-            }
-        }
+        Installer.installAndRefresh(ipaUrl: item.url)
     }
 
     func dismissDetected(_ item: ProDetectedIPA) {
@@ -123,6 +116,9 @@ final class ProWatchFolderService: ObservableObject {
     private func scanForNewIPAs() {
         let dirURL = URL(fileURLWithPath: watchedDirectoryPath)
         let current = currentIPAURLs(in: dirURL)
+        // Forget deleted files, so downloading the same file name again is detected
+        knownFiles.formIntersection(current.map(\.path))
+        pendingIPAs.removeAll { !FileManager.default.fileExists(atPath: $0.url.path) }
         for url in current {
             let path = url.path
             if knownFiles.contains(path) || verifyingFiles.contains(path) { continue }
@@ -135,12 +131,18 @@ final class ProWatchFolderService: ObservableObject {
 
     private func verifyStabilityAndNotify(url: URL) async {
         defer { verifyingFiles.remove(url.path) }
-        let size1 = fileSize(url)
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        let size2 = fileSize(url)
-
-        guard size2 > 0, size1 == size2, FileManager.default.fileExists(atPath: url.path) else {
-            return
+        // Growing files do not trigger directory events: keep polling until the size settles
+        var size1 = fileSize(url)
+        var size2: Int64 = 0
+        let deadline = Date().addingTimeInterval(2 * 3600)
+        while true {
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard isEnabled, Date() < deadline,
+                  url.deletingLastPathComponent().path == URL(fileURLWithPath: watchedDirectoryPath).path,
+                  FileManager.default.fileExists(atPath: url.path) else { return }
+            size2 = fileSize(url)
+            if size2 > 0, size1 == size2 { break }
+            size1 = size2
         }
 
         knownFiles.insert(url.path)

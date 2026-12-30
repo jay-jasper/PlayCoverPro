@@ -7,9 +7,9 @@ import AppKit
 import SwiftUI
 
 private enum ProToolboxTab: String, CaseIterable {
-    case clones = "多开隔离"
-    case presets = "预设与 Mac 交互"
-    case macros = "快捷键与连点宏"
+    case clones = "多开"
+    case presets = "预设与交互"
+    case macros = "快捷键与宏"
     case storageAndSystem = "存档与系统"
 }
 
@@ -28,6 +28,8 @@ struct ProToolboxView: View {
     @State private var currentPreset = ProAppPreset(id: "temp", displayName: "默认")
     @State private var macroProfile = ProMacroProfileDTO(bundleIdentifier: "", actions: [])
 
+    @State private var clonePendingDeletion: ProCloneRecord?
+
     @State private var newMacroName = ""
     @State private var newMacroKey = "j"
     @State private var newMacroType = "tap"
@@ -42,186 +44,104 @@ struct ProToolboxView: View {
     }
 
     var body: some View {
-            HStack(spacing: 14) {
-                // Left: Frosted App Rail
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("已安装应用 (\(apps.apps.count))")
-                        .font(.caption.weight(.bold))
-                        .foregroundColor(.secondary)
-                        .padding(.horizontal, 6)
-
-                    if apps.apps.isEmpty {
-                        VStack(spacing: 8) {
-                            Image(systemName: "app.dashed")
-                                .font(.title2)
-                                .foregroundColor(.secondary)
-                            Text("暂无应用")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
+        ProPage(title: "多开与交互", subtitle: selectedApp?.info.bundleIdentifier ?? "按应用设置多开、滚动与快捷键") {
+            if let app = selectedApp {
+                ProMoreMenu {
+                    Button("打开沙盒目录") { cloneEngine.openSandboxDocuments(for: app.info.bundleIdentifier) }
+                    Button("清理缓存（保留登录态）") {
+                        Task {
+                            statusBanner = await cloneEngine.clearCacheKeepingLogin(
+                                for: app.info.bundleIdentifier, name: app.name)
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        ScrollView {
-                            LazyVStack(spacing: 6) {
-                                ForEach(apps.apps, id: \.info.bundleIdentifier) { app in
-                                    let isSelected = (selectedApp?.info.bundleIdentifier == app.info.bundleIdentifier)
-                                    Button {
-                                        selectedAppID = app.info.bundleIdentifier
-                                        loadAppState(app)
-                                    } label: {
-                                        HStack(spacing: 10) {
-                                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
-                                                .resizable()
-                                                .frame(width: 34, height: 34)
-                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                            VStack(alignment: .leading, spacing: 2) {
-                                                Text(app.name)
-                                                    .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                                                    .lineLimit(1)
-                                                Text(app.info.bundleIdentifier)
-                                                    .font(.caption2)
-                                                    .foregroundColor(.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer()
-                                        }
-                                        .padding(8)
-                                        .background(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .fill(isSelected ? Color.accentColor.opacity(0.22) : Color.clear)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                                .strokeBorder(isSelected ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 0.9)
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
-                                }
+                    }
+                }
+                Button {
+                    Task { await app.launch() }
+                } label: {
+                    Label("启动", systemImage: "play.fill")
+                }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            }
+        } filters: {
+            if let app = selectedApp {
+                HStack(spacing: 6) {
+                    Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
+                        .resizable()
+                        .frame(width: 20, height: 20)
+                    Menu(app.name) {
+                        ForEach(apps.apps, id: \.info.bundleIdentifier) { item in
+                            Button(item.name) { selectedAppID = item.info.bundleIdentifier }
+                        }
+                    }
+                    .menuStyle(.borderlessButton)
+                    .tint(.primary)
+                    .fixedSize()
+                    .help("选择要设置的应用")
+                }
+                .padding(.horizontal, 8)
+                .proGlassField()
+
+                ProSegmentedControl(selection: $activeTab, segments: ProToolboxTab.allCases.map {
+                    ProSegment(value: $0, title: $0.rawValue)
+                })
+                Spacer(minLength: 0)
+            }
+        } content: {
+            if let app = selectedApp {
+                VStack(spacing: 10) {
+                    if let banner = statusBanner {
+                        ProNotice(icon: "info.circle", text: banner) {
+                            ProIconButton(icon: "xmark", title: "关闭") { statusBanner = nil }
+                        }
+                    }
+                    ProPageScroll {
+                        VStack(alignment: .leading, spacing: 12) {
+                            switch activeTab {
+                            case .clones:
+                                clonesSection(for: app)
+                            case .presets:
+                                presetsSection(for: app)
+                            case .macros:
+                                macrosSection(for: app)
+                            case .storageAndSystem:
+                                storageAndSystemSection(for: app)
                             }
                         }
                     }
                 }
-                .proGlassCard(cornerRadius: 18, padding: 12)
-                .frame(width: 235)
-
-                // Right: Glass Control Dashboard
-                if let app = selectedApp {
-                    VStack(spacing: 14) {
-                        // App Identity & Quick Actions Header
-                        HStack(spacing: 14) {
-                            Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
-                                .resizable()
-                                .frame(width: 52, height: 52)
-                                .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                                .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
-
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(app.name)
-                                    .font(.title3.weight(.bold))
-                                    .lineLimit(1)
-                                Text(app.info.bundleIdentifier)
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .layoutPriority(1)
-                            Spacer(minLength: 10)
-
-                            Button {
-                                Task { await app.launch() }
-                            } label: {
-                                Label("启动", systemImage: "play.fill")
-                            }
-                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-
-                            Button {
-                                cloneEngine.openSandboxDocuments(for: app.info.bundleIdentifier)
-                            } label: {
-                                Label("沙盒目录", systemImage: "folder")
-                            }
-                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                            Button {
-                                cloneEngine.clearCacheKeepingLogin(for: app.info.bundleIdentifier)
-                                statusBanner = "已清理 \(app.name) 缓存（保留登录态）"
-                            } label: {
-                                Label("清缓存", systemImage: "sparkles")
-                            }
-                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                        }
-                        .proGlassCard(cornerRadius: 18, padding: 14)
-
-                        // Frosted Segmented Tabs
-                        HStack(spacing: 8) {
-                            ForEach(ProToolboxTab.allCases, id: \.self) { tab in
-                                Button {
-                                    withAnimation(.spring(response: 0.25, dampingFraction: 0.85)) {
-                                        activeTab = tab
-                                    }
-                                } label: {
-                                    Text(tab.rawValue)
-                                        .font(.subheadline.weight(activeTab == tab ? .semibold : .medium))
-                                        .frame(maxWidth: .infinity)
-                                        .padding(.vertical, 7)
-                                        .background(
-                                            Capsule(style: .continuous)
-                                                .fill(activeTab == tab ? Color.accentColor.opacity(0.25) : Color.clear)
-                                        )
-                                        .overlay(
-                                            Capsule(style: .continuous)
-                                                .strokeBorder(activeTab == tab ? Color.accentColor.opacity(0.5) : Color.clear, lineWidth: 0.8)
-                                        )
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(4)
-                        .proGlassCard(cornerRadius: 16, padding: 4)
-
-                        if let banner = statusBanner {
-                            HStack(spacing: 6) {
-                                Image(systemName: "checkmark.circle.fill").foregroundColor(.accentColor)
-                                Text(banner).font(.caption)
-                                Spacer()
-                            }
-                            .proGlassCard(cornerRadius: 12, padding: 9)
-                        }
-
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: 14) {
-                                switch activeTab {
-                                case .clones:
-                                    clonesSection(for: app)
-                                case .presets:
-                                    presetsSection(for: app)
-                                case .macros:
-                                    macrosSection(for: app)
-                                case .storageAndSystem:
-                                    storageAndSystemSection(for: app)
-                                }
-                            }
-                            .padding(.bottom, 20)
-                        }
-                    }
-                    .onAppear { loadAppState(app) }
-                } else {
-                    VStack(spacing: 12) {
-                        Image(systemName: "slider.horizontal.3")
-                            .font(.system(size: 36))
-                            .foregroundColor(.secondary)
-                        Text("安装应用后即可在此配置多开、国内预设与 Mac 交互增强")
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                    }
-                    .proGlassCard(cornerRadius: 20, padding: 28)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onAppear { loadAppState(app) }
+                // Also covers the fallback to another app after the selected one was uninstalled.
+                // Without a reload its preset and macros would be saved to the wrong app.
+                .onChange(of: app.info.bundleIdentifier) { _ in
+                    statusBanner = nil
+                    loadAppState(app)
+                }
+            } else {
+                ProEmptyState(icon: "slider.horizontal.3", title: "还没有可设置的应用", message: "安装应用后，可以在这里设置多开、滚动和快捷键。") {
+                    EmptyView()
                 }
             }
+        }
         .onAppear {
             if selectedAppID == nil, let first = apps.apps.first {
                 selectedAppID = first.info.bundleIdentifier
             }
         }
+        .confirmationDialog(
+            "删除「\(clonePendingDeletion?.displayName ?? "")」？",
+            isPresented: cloneDeletionBinding,
+            presenting: clonePendingDeletion
+        ) { rec in
+            Button("仅删除副本，保留数据") { deleteClone(rec, removeContainer: false) }
+            Button("连同数据一起删除", role: .destructive) { deleteClone(rec, removeContainer: true) }
+            Button("取消", role: .cancel) {}
+        } message: { _ in
+            Text("删除数据会清除该副本的登录态与存档，无法恢复。")
+        }
+    }
+
+    private var cloneDeletionBinding: Binding<Bool> {
+        Binding(get: { clonePendingDeletion != nil }, set: { if !$0 { clonePendingDeletion = nil } })
     }
 
     // MARK: - Tab 1: Multi-Instance Clones
@@ -276,7 +196,7 @@ struct ProToolboxView: View {
                     }
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     Button("删除副本") {
-                        cloneEngine.deleteClone(rec, removeContainer: true)
+                        clonePendingDeletion = rec
                     }
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true, destructive: true))
                 }
@@ -303,8 +223,9 @@ struct ProToolboxView: View {
                 ForEach(ProAppCategory.allCases, id: \.self) { cat in
                     Button {
                         if let tmpl = ProPresetEngine.builtInCategoryPresets[cat] {
-                            currentPreset = tmpl
-                            presetEngine.apply(preset: tmpl, to: app, markCustomized: false)
+                            // An explicit choice: must survive the next upgrade
+                            presetEngine.apply(preset: tmpl, to: app, markCustomized: true)
+                            currentPreset = presetEngine.effectivePreset(for: app)
                             statusBanner = "已套用「\(cat.rawValue)」模板"
                         }
                     } label: {
@@ -359,12 +280,13 @@ struct ProToolboxView: View {
             Divider()
 
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 155), spacing: 10)], alignment: .leading, spacing: 10) {
+                Toggle("反转滚轮方向", isOn: $currentPreset.input.invertScroll)
                 Toggle("Esc 返回", isOn: $currentPreset.input.escToBack)
                 Toggle("双指捏合缩放", isOn: $currentPreset.input.pinchZoomEnabled)
                 Toggle("⌘W 隐藏窗口", isOn: $currentPreset.input.cmdWHidesWindow)
                 Toggle("修复 ⌘C/V 截图直贴", isOn: $currentPreset.input.fixMacShortcuts)
                 Toggle("拖拽文件/图片互通", isOn: $currentPreset.input.fileBridgeEnabled)
-                Toggle("贴边极简悬浮工具栏", isOn: $currentPreset.input.floatingToolbarEnabled)
+                Toggle("贴边按钮（打开控制面板）", isOn: $currentPreset.input.floatingToolbarEnabled)
                 Toggle("默认窗口置顶", isOn: $currentPreset.floatingWindow)
                 Toggle("安全模式（关闭 Pro Hook）", isOn: $currentPreset.input.safeMode)
             }
@@ -570,8 +492,13 @@ struct ProToolboxView: View {
 
     private func loadAppState(_ app: PlayApp) {
         let bid = app.info.bundleIdentifier
-        currentPreset = ProPresetEngine.resolvePreset(bundleID: bid, userPresets: presetEngine.userPresets)
+        currentPreset = presetEngine.effectivePreset(for: app)
         macroProfile = presetEngine.loadMacroProfile(for: bid)
+    }
+
+    private func deleteClone(_ rec: ProCloneRecord, removeContainer: Bool) {
+        cloneEngine.deleteClone(rec, removeContainer: removeContainer)
+        statusBanner = cloneEngine.lastError ?? "已删除副本: \(rec.displayName)"
     }
 
     private func addMacro(for app: PlayApp) {

@@ -157,6 +157,10 @@ class Uninstaller {
 
     @MainActor
     static func clearCachePopup(_ app: PlayApp) async {
+        guard NSRunningApplication.runningApplications(withBundleIdentifier: app.info.bundleIdentifier).isEmpty else {
+            Log.shared.error("\(app.name) 正在运行，请退出后再清理缓存")
+            return
+        }
         let alert = NSAlert()
         alert.messageText = NSLocalizedString("alert.app.delete", comment: "")
         alert.alertStyle = .warning
@@ -180,7 +184,7 @@ class Uninstaller {
         do {
             for cache in cacheURLs {
                 cache.enumerateContents(options: [.skipsSubdirectoryDescendants]) { file, _ in
-                    if file.path.contains(bundleId) {
+                    if ProAppDataMatcher.belongs(file.lastPathComponent, to: bundleId) {
                         try FileManager.default.trashItem(at: file, resultingItemURL: nil)
                     }
                 }

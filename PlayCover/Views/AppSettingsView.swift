@@ -30,103 +30,120 @@ struct AppSettingsView: View {
     @State private var cache = DataCache.instance
 
     var body: some View {
-        VStack {
-            HStack {
-                Group {
-                    if let image = appIcon {
-                        Image(nsImage: image)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        ProgressView()
-                            .progressViewStyle(.circular)
-                            .frame(width: 60, height: 60)
+        ProGlassCanvas {
+            VStack(spacing: 14) {
+                HStack(spacing: 12) {
+                    Group {
+                        if let image = appIcon {
+                            Image(nsImage: image)
+                                .resizable()
+                                .scaledToFit()
+                        } else {
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Color.secondary.opacity(0.14))
+                                .overlay(ProgressView().scaleEffect(0.6))
+                        }
                     }
-                }
-                .cornerRadius(10)
-                .shadow(radius: 1)
-                .frame(width: 33, height: 33)
+                    .frame(width: 40, height: 40)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Color.white.opacity(0.35), lineWidth: 0.75)
+                    )
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
 
-                VStack {
-                    HStack {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text(String(
                             format:
                                 NSLocalizedString("settings.title", comment: ""),
                             viewModel.app.name))
-                            .font(.title2).bold()
-                            .multilineTextAlignment(.leading)
-                        Spacer()
-                    }
+                            .font(.system(size: 17, weight: .bold))
+                            .lineLimit(1)
 
-                    let noPlayToolsWarning = Image(systemName: "exclamationmark.triangle")
-                    let warning = NSLocalizedString("settings.noPlayTools", comment: "")
+                        let noPlayToolsWarning = Image(systemName: "exclamationmark.triangle")
+                        let warning = NSLocalizedString("settings.noPlayTools", comment: "")
 
-                    if !(hasPlayTools ?? true) {
-                        HStack {
+                        if !(hasPlayTools ?? true) {
                             Text("\(noPlayToolsWarning) \(warning)")
                                 .font(.caption)
-                                .multilineTextAlignment(.leading)
-                            Spacer()
+                                .foregroundColor(.orange)
+                        } else {
+                            Text(viewModel.app.info.bundleIdentifier)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
                         }
                     }
+                    Spacer()
                 }
-            }
-            .task(priority: .userInitiated) {
-                appIcon = cache.readImage(forKey: viewModel.app.info.bundleIdentifier)
-            }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .proGlassCard(cornerRadius: 14, padding: 0)
+                .task(priority: .userInitiated) {
+                    appIcon = cache.readImage(forKey: viewModel.app.info.bundleIdentifier)
+                }
 
-            TabView {
-                KeymappingView(settings: $viewModel.settings)
-                    .tabItem {
-                        Text("settings.tab.km")
-                    }
-                    .disabled(!(hasPlayTools ?? true))
-                GraphicsView(settings: $viewModel.settings)
-                    .tabItem {
-                        Text("settings.tab.graphics")
-                    }
-                    .disabled(!(hasPlayTools ?? true))
-                BypassesView(settings: $viewModel.settings,
+                TabView {
+                    KeymappingView(settings: $viewModel.settings)
+                        .tabItem {
+                            Text("settings.tab.km")
+                        }
+                        .disabled(!(hasPlayTools ?? true))
+                    GraphicsView(settings: $viewModel.settings)
+                        .tabItem {
+                            Text("settings.tab.graphics")
+                        }
+                        .disabled(!(hasPlayTools ?? true))
+                    BypassesView(settings: $viewModel.settings,
+                                 hasPlayTools: $hasPlayTools,
+                                 task: $currentTask,
+                                 app: viewModel.app)
+                        .tabItem {
+                            Text("settings.tab.bypasses")
+                        }
+                        .disabled(!(hasPlayTools ?? true))
+                    MiscView(settings: $viewModel.settings,
+                             closeView: $closeView,
                              hasPlayTools: $hasPlayTools,
+                             hasAlias: $hasAlias,
                              task: $currentTask,
-                             app: viewModel.app)
-                    .tabItem {
-                        Text("settings.tab.bypasses")
+                             app: viewModel.app,
+                             applicationCategoryType: viewModel.app.info.applicationCategoryType)
+                        .tabItem {
+                            Text("settings.tab.misc")
+                        }
+                    InfoView(info: viewModel.app.info, hasPlayTools: (hasPlayTools ?? true))
+                        .tabItem {
+                            Text("settings.tab.info")
+                        }
+                }
+                .frame(minWidth: 540, minHeight: 290)
+                .proGlassCard(cornerRadius: 16, padding: 10)
+
+                HStack(spacing: 10) {
+                    Button("settings.resetSettings") {
+                        resetSettingsCompletedAlert.toggle()
+                        viewModel.app.settings.reset()
+                        closeView.toggle()
                     }
-                    .disabled(!(hasPlayTools ?? true))
-                MiscView(settings: $viewModel.settings,
-                         closeView: $closeView,
-                         hasPlayTools: $hasPlayTools,
-                         hasAlias: $hasAlias,
-                         task: $currentTask,
-                         app: viewModel.app,
-                         applicationCategoryType: viewModel.app.info.applicationCategoryType)
-                    .tabItem {
-                        Text("settings.tab.misc")
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Spacer()
+
+                    Button("playapp.keymap") {
+                        closeView.toggle()
+                        showKeymapSheet.toggle()
                     }
-                InfoView(info: viewModel.app.info, hasPlayTools: (hasPlayTools ?? true))
-                    .tabItem {
-                        Text("settings.tab.info")
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Button("button.OK") {
+                        closeView.toggle()
                     }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                    .keyboardShortcut(.defaultAction)
+                }
             }
-            .frame(minWidth: 500, minHeight: 250)
-            HStack {
-                Spacer()
-                Button("settings.resetSettings") {
-                    resetSettingsCompletedAlert.toggle()
-                    viewModel.app.settings.reset()
-                    closeView.toggle()
-                }
-                Button("playapp.keymap") {
-                    closeView.toggle()
-                    showKeymapSheet.toggle()
-                }
-                Button("button.OK") {
-                    closeView.toggle()
-                }
-                .tint(.accentColor)
-                .keyboardShortcut(.defaultAction)
-            }
+            .padding(18)
         }
         .disabled(currentTask != .none)
         .onChange(of: resetSettingsCompletedAlert) { _ in
@@ -141,8 +158,7 @@ struct AppSettingsView: View {
             hasPlayTools = viewModel.app.hasPlayTools()
             hasAlias = viewModel.app.hasAlias()
         }
-        .padding()
-        .frame(height: 400)
+        .frame(width: 600, height: 470)
     }
 }
 

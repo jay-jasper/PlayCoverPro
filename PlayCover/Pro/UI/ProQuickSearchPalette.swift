@@ -40,7 +40,7 @@ struct ProQuickSearchPalette: View {
                     Image(systemName: "magnifyingglass")
                         .font(.title3)
                         .foregroundColor(.accentColor)
-                    TextField("快速启动已装应用，或搜索 240+ 聚合商店应用...", text: $query)
+                    TextField("启动已装应用，或搜索商店", text: $query)
                         .textFieldStyle(.plain)
                         .font(.title3)
                         .onSubmit {
@@ -81,7 +81,7 @@ struct ProQuickSearchPalette: View {
                                     launchAndClose(app)
                                 } label: {
                                     HStack(spacing: 10) {
-                                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                                        Image(nsImage: ProIconCache.shared.icon(forPath: app.url.path))
                                             .resizable()
                                             .frame(width: 32, height: 32)
                                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -112,13 +112,7 @@ struct ProQuickSearchPalette: View {
                                     isPresented = false
                                 } label: {
                                     HStack(spacing: 10) {
-                                        AsyncImage(url: item.iconURL) { img in
-                                            img.resizable().scaledToFill()
-                                        } placeholder: {
-                                            RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.2))
-                                        }
-                                        .frame(width: 32, height: 32)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                        ProRemoteIcon(url: item.iconURL, size: 32)
 
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(item.name).font(.subheadline.weight(.semibold))
@@ -147,9 +141,8 @@ struct ProQuickSearchPalette: View {
                 }
                 .frame(maxHeight: 340)
             }
-            .proGlassCard(cornerRadius: 20, padding: 16)
+            .proGlassPanel(cornerRadius: 18, padding: 14)
             .frame(width: 560)
-            .shadow(color: .black.opacity(0.35), radius: 28, y: 12)
         }
     }
 

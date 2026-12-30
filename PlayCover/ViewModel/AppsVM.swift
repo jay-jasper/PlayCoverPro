@@ -33,8 +33,9 @@ class AppsVM: ObservableObject {
         Task { @MainActor in
             updatingApps = true
 
-            filteredApps.removeAll()
-            apps.removeAll()
+            // Build the list first and publish once: every append would re-render all observers, and
+            // observers would see an empty library in between
+            var loadedApps: [PlayApp] = []
 
             do {
                 let directoryContents = try FileManager.default
@@ -47,20 +48,19 @@ class AppsVM: ObservableObject {
                         FileManager.default.fileExists(atPath: sub.appendingPathComponent("Info")
                                                                   .appendingPathExtension("plist")
                                                                   .path) {
-                        let app = PlayApp(appUrl: sub)
-                        print("Application installed under:", sub.path)
-
-                        apps.append(app)
-                        if searchText.isEmpty || app.searchText.contains(searchText.lowercased()) {
-                            filteredApps.append(app)
-                        }
+                        loadedApps.append(PlayApp(appUrl: sub))
                     }
                 }
             } catch {
                 print(error)
             }
 
-            filteredApps.sort(by: { $0.name.lowercased() < $1.name.lowercased() })
+            let query = searchText.lowercased()
+            apps = loadedApps
+            filteredApps = loadedApps
+                .filter { query.isEmpty || $0.searchText.contains(query) }
+                .sorted(by: { $0.name.lowercased() < $1.name.lowercased() })
+            ProCloneEngine.shared.pruneMissingClones()
 
             do {
                 if !FileManager.default.fileExists(atPath: PlayApp.bundleIDCacheURL.path),
@@ -69,13 +69,15 @@ class AppsVM: ObservableObject {
                         .write(to: PlayApp.bundleIDCacheURL, atomically: false, encoding: .utf8)
                 }
 
-                for bundleId in apps.map({ $0.info.bundleIdentifier })
-                    where !(try PlayApp.bundleIDCache).contains(bundleId) {
-                    if let bundleID = "\(bundleId)\n".data(using: .utf8) {
+                let bundleIDs = apps.map { $0.info.bundleIdentifier }
+                if !bundleIDs.isEmpty {
+                    let known = Set(try PlayApp.bundleIDCache)
+                    let missing = bundleIDs.filter { !known.contains($0) }
+                    if !missing.isEmpty {
                         let cacheFile = try FileHandle(forUpdating: PlayApp.bundleIDCacheURL)
+                        defer { try? cacheFile.close() }
                         try cacheFile.seekToEnd()
-                        try cacheFile.write(contentsOf: bundleID)
-                        try cacheFile.close()
+                        try cacheFile.write(contentsOf: Data(missing.map { "\($0)\n" }.joined().utf8))
                     }
                 }
             } catch {

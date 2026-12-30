@@ -29,139 +29,56 @@ struct ProNativeSourceView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            // In-view Glass Header (no macOS .toolbar so it never collides with traffic lights or sidebar)
-            VStack(spacing: 12) {
-                HStack(spacing: 12) {
-                    ProGlassHeader(
-                        icon: "tray.full.fill",
-                        title: title,
-                        subtitle: "共 \(displayedApps.count) 款应用 · 点击下载将由 Pro 多线程引擎接管",
-                        gradient: [
-                            Color(red: 0.22, green: 0.62, blue: 0.98),
-                            Color(red: 0.42, green: 0.38, blue: 0.98)
-                        ]
-                    )
-                    Spacer(minLength: 12)
-
-                    Button {
-                        showAddSourceSheet = true
-                    } label: {
-                        Label("添加源", systemImage: "plus")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                    Button {
-                        storeVM.resolveSources()
-                    } label: {
-                        Label("刷新", systemImage: "arrow.clockwise")
-                    }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                }
-
-                // Row 2: Search Bar + Sort + Grid/List
-                HStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                        TextField("在「\(title)」中搜索应用或 Bundle ID...", text: $searchText)
-                            .textFieldStyle(.plain)
-                            .font(.subheadline)
-                        if !searchText.isEmpty {
-                            Button { searchText = "" } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
-
-                    Button {
-                        sortAscending.toggle()
-                    } label: {
-                        Label(sortAscending ? "A-Z" : "Z-A", systemImage: "arrow.up.arrow.down")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                    HStack(spacing: 3) {
-                        Button {
-                            withAnimation(.spring(response: 0.22)) { isGrid = true }
-                        } label: {
-                            Image(systemName: "square.grid.2x2")
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(isGrid ? Color.accentColor.opacity(0.26) : Color.clear))
-                        }
-                        .buttonStyle(.plain)
-
-                        Button {
-                            withAnimation(.spring(response: 0.22)) { isGrid = false }
-                        } label: {
-                            Image(systemName: "list.bullet")
-                                .font(.caption)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 5)
-                                .background(Capsule().fill(!isGrid ? Color.accentColor.opacity(0.26) : Color.clear))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(3)
-                    .background(Capsule(style: .continuous).fill(.thinMaterial))
-                    .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
-                }
-            }
-            .proGlassCard(cornerRadius: 18, padding: 16)
-
+        let displayedApps = self.displayedApps
+        ProPage(title: title == "IPA 资源库" ? "全部应用" : title, subtitle: "原生 IPA 源 · \(sourceApps.count) 款应用") {
+            ProIconButton(icon: "arrow.clockwise", title: "刷新") { storeVM.resolveSources() }
+            Button { showAddSourceSheet = true } label: { Label("添加源", systemImage: "plus") }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+        } filters: {
+            ProSearchField(placeholder: "搜索名称或 Bundle ID", text: $searchText)
+            ProSegmentedControl(selection: $sortAscending, segments: [
+                ProSegment(value: true, title: "A–Z"),
+                ProSegment(value: false, title: "Z–A")
+            ])
+            ProSegmentedControl(selection: $isGrid, segments: [
+                ProSegment(value: true, title: "网格", icon: "square.grid.2x2"),
+                ProSegment(value: false, title: "列表", icon: "list.bullet")
+            ])
+        } content: {
             if displayedApps.isEmpty {
-                VStack(spacing: 12) {
-                    Image(systemName: "tray")
-                        .font(.system(size: 36))
-                        .foregroundColor(.secondary)
-                    Text("当前源暂无匹配应用")
-                        .font(.headline)
-                    Button("添加原生 IPA 源") { showAddSourceSheet = true }
-                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                ProEmptyState(
+                    icon: "tray",
+                    title: sourceApps.isEmpty ? "这里还没有应用" : "没有匹配的应用",
+                    message: sourceApps.isEmpty ? "添加一个 JSON 源，或刷新已有的源。" : "换个名称或 Bundle ID 试试。"
+                ) {
+                    if sourceApps.isEmpty {
+                        Button("添加源") { showAddSourceSheet = true }.buttonStyle(ProGlassPrimaryButtonStyle())
+                    }
                 }
-                .proGlassCard(cornerRadius: 18, padding: 28)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(24)
             } else {
-                ScrollView {
+                ProPageScroll {
                     if isGrid {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 158, maximum: 196), spacing: 14)], spacing: 14) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 190), spacing: 12)], alignment: .leading, spacing: 12) {
                             ForEach(displayedApps, id: \.link) { app in
-                                ProNativeSourceGridCard(app: app, sourceName: title) {
-                                    enqueueDownload(app)
-                                }
+                                ProNativeSourceGridCard(app: app, sourceName: title) { enqueueDownload(app) }
                             }
                         }
-                        .padding(.bottom, 12)
                     } else {
-                        LazyVStack(spacing: 10) {
+                        LazyVStack(spacing: 8) {
                             ForEach(displayedApps, id: \.link) { app in
                                 HStack(spacing: 12) {
-                                    ProSourceAppIcon(bundleID: app.bundleID, lookupURL: app.itunesLookup, size: 44)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(app.name).font(.headline).lineLimit(1)
-                                        HStack(spacing: 6) {
-                                            Text(app.bundleID).font(.caption2).foregroundColor(.secondary)
-                                            ProGlassPill(text: "v\(app.version)", color: .blue)
-                                        }
+                                    ProSourceAppIcon(bundleID: app.bundleID, lookupURL: app.itunesLookup, size: 40)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(app.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                        Text("v\(app.version) · \(app.bundleID)")
+                                            .font(.caption).foregroundColor(.secondary).lineLimit(1)
                                     }
-                                    Spacer()
-                                    Button(ProDownloadEngine.shared.activeTask(bundleID: app.bundleID, version: app.version) == nil ? "下载安装" : "队列中") {
-                                        enqueueDownload(app)
-                                    }
-                                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                                    .disabled(ProDownloadEngine.shared.activeTask(bundleID: app.bundleID, version: app.version) != nil)
+                                    Spacer(minLength: 8)
+                                    ProNativeInstallButton(app: app) { enqueueDownload(app) }
                                 }
-                                .proGlassCard(cornerRadius: 14, padding: 12, interactive: true)
+                                .proGlassCard(cornerRadius: 12, padding: 10)
                             }
                         }
-                        .padding(.bottom, 12)
                     }
                 }
             }
@@ -212,25 +129,32 @@ private struct ProNativeSourceGridCard: View {
     let app: SourceAppsData
     let sourceName: String
     let onDownload: () -> Void
-    @ObservedObject private var downloadEngine = ProDownloadEngine.shared
 
     var body: some View {
         VStack(spacing: 10) {
-            ProSourceAppIcon(bundleID: app.bundleID, lookupURL: app.itunesLookup, size: 68)
-            VStack(spacing: 3) {
-                Text(app.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                ProGlassPill(text: "v\(app.version)", color: .blue)
+            ProSourceAppIcon(bundleID: app.bundleID, lookupURL: app.itunesLookup, size: 64)
+                .padding(.top, 4)
+            VStack(spacing: 2) {
+                Text(app.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text("v\(app.version)").font(.caption).foregroundColor(.secondary).lineLimit(1)
             }
-            Button(downloadEngine.activeTask(bundleID: app.bundleID, version: app.version) == nil ? "下载安装" : "队列中") {
-                onDownload()
-            }
-            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-            .disabled(downloadEngine.activeTask(bundleID: app.bundleID, version: app.version) != nil)
+            ProNativeInstallButton(app: app, action: onDownload)
         }
         .frame(maxWidth: .infinity)
-        .proGlassCard(cornerRadius: 18, padding: 14, interactive: true)
+        .proGlassCard(cornerRadius: 14, padding: 12)
+    }
+}
+
+private struct ProNativeInstallButton: View {
+    let app: SourceAppsData
+    let action: () -> Void
+    @ObservedObject private var downloadEngine = ProDownloadEngine.shared
+
+    var body: some View {
+        let isQueued = downloadEngine.activeTask(bundleID: app.bundleID, version: app.version) != nil
+        Button(isQueued ? "队列中" : "安装", action: action)
+            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            .disabled(isQueued)
     }
 }
 
