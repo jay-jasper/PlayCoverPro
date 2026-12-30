@@ -42,7 +42,8 @@ struct MainView: View {
                         floatingGlassSidebar
                             .frame(width: sidebarWidth)
                             .padding(.leading, 12)
-                            .padding(.vertical, 12)
+                            .padding(.top, 36)
+                            .padding(.bottom, 12)
                             .transition(.move(edge: .leading).combined(with: .opacity))
                     }
 
@@ -177,7 +178,7 @@ struct MainView: View {
                 .buttonStyle(.plain)
                 .help("收起侧边栏")
             }
-            .padding(.top, 26)
+            .padding(.top, 4)
             .padding(.horizontal, 4)
 
             Divider().opacity(0.35)
@@ -334,11 +335,11 @@ struct MainView: View {
             ProAppLibraryView()
                 .padding(.top, 6)
         case 2:
-            IPALibraryView(storeVM: store,
-                           selectedBackgroundColor: $selectedBackgroundColor,
-                           selectedTextColor: $selectedTextColor)
-                .environmentObject(store)
-                .padding(.top, 14)
+            ProNativeSourceView(
+                title: "IPA 资源库",
+                sourceApps: store.sourcesApps
+            )
+            .padding(.top, 6)
         case 101:
             ProStoreView()
                 .padding(.top, 6)
@@ -356,13 +357,11 @@ struct MainView: View {
         case 200:
             if let hash = selectedSourceHash,
                let src = store.getEnabledSources().first(where: { $0.hashValue == hash }) {
-                IPASourceView(storeVM: store,
-                              selectedBackgroundColor: $selectedBackgroundColor,
-                              selectedTextColor: $selectedTextColor,
-                              sourceName: src.name,
-                              sourceApps: src.data)
-                    .environmentObject(store)
-                    .padding(.top, 14)
+                ProNativeSourceView(
+                    title: src.name,
+                    sourceApps: src.data
+                )
+                .padding(.top, 6)
             } else {
                 ProStoreView().padding(.top, 6)
             }

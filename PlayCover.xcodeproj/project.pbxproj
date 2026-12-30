@@ -110,6 +110,7 @@
 		6356F8980AE7528F4D6FC712 /* ProUpdateCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */; };
 		CD44437FCCBAAEA98715EAE4 /* ProGlassTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DA6C471D5B3FE011B8312DA /* ProGlassTheme.swift */; };
 		4C7B80E40718864A73C20CD1 /* ProAppLibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEE15BC518604000F125213A /* ProAppLibraryView.swift */; };
+		E3494767129B55AECC7AE6D9 /* ProNativeSourceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 38E2F70C8BA12F0F4065E737 /* ProNativeSourceView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -237,6 +238,7 @@
 		995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProUpdateCenter.swift"; path = "Updates/ProUpdateCenter.swift"; sourceTree = "<group>"; };
 		3DA6C471D5B3FE011B8312DA /* ProGlassTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProGlassTheme.swift"; path = "UI/ProGlassTheme.swift"; sourceTree = "<group>"; };
 		BEE15BC518604000F125213A /* ProAppLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProAppLibraryView.swift"; path = "UI/ProAppLibraryView.swift"; sourceTree = "<group>"; };
+		38E2F70C8BA12F0F4065E737 /* ProNativeSourceView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProNativeSourceView.swift"; path = "UI/ProNativeSourceView.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -480,6 +482,7 @@
 		84D07C045952B999FE75608D /* Pro */ = {
 			isa = PBXGroup;
 			children = (
+				38E2F70C8BA12F0F4065E737 /* ProNativeSourceView.swift */,
 				BEE15BC518604000F125213A /* ProAppLibraryView.swift */,
 				3DA6C471D5B3FE011B8312DA /* ProGlassTheme.swift */,
 				995A34F0DD9F4B09E6C852BC /* ProUpdateCenter.swift */,
@@ -694,6 +697,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E3494767129B55AECC7AE6D9 /* ProNativeSourceView.swift in Sources */,
 				4C7B80E40718864A73C20CD1 /* ProAppLibraryView.swift in Sources */,
 				CD44437FCCBAAEA98715EAE4 /* ProGlassTheme.swift in Sources */,
 				6356F8980AE7528F4D6FC712 /* ProUpdateCenter.swift in Sources */,

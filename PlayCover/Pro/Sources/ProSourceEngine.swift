@@ -280,6 +280,20 @@ final class ProSourceEngine: ObservableObject {
     @Published var offlineSources: [String: String] = [:]
     @Published var selectedRegion: String = "cn"
 
+    static let defaultRecommendedRepos: [ProCustomRepo] = [
+        ProCustomRepo(id: "default.sidestore.community", name: "SideStore Community", url: "https://community-apps.sidestore.io/sidecommunity.json"),
+        ProCustomRepo(id: "default.quantum", name: "Quantum Source", url: "https://quarksources.github.io/quantumsource.json"),
+        ProCustomRepo(id: "default.playcover.official", name: "PlayCover Official", url: "https://raw.githubusercontent.com/PlayCover/PlayBook/master/resources/template_ipa_library.json"),
+        ProCustomRepo(id: "default.altstore.official", name: "AltStore Official", url: "https://cdn.altstore.io/file/altstore/apps.json"),
+        ProCustomRepo(id: "default.ripestore", name: "RipeStore", url: "https://raw.githubusercontent.com/RipeStore/repos/main/RipeStore.json"),
+        ProCustomRepo(id: "default.provenance", name: "Provenance EMU", url: "https://provenance-emu.com/apps.json"),
+        ProCustomRepo(id: "default.utm", name: "UTM Official", url: "https://alt.getutm.app"),
+        ProCustomRepo(id: "default.oatmealdome", name: "OatmealDome", url: "https://altstore.oatmealdome.me"),
+        ProCustomRepo(id: "default.yattee", name: "Yattee Video", url: "https://repos.yattee.stream/alt/apps.json"),
+        ProCustomRepo(id: "default.manicemu", name: "Manic EMU", url: "https://apps.manicemu.site/altstore"),
+        ProCustomRepo(id: "default.livecontainer", name: "LiveContainer", url: "https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps.json")
+    ]
+
     private init() {
         loadCustomRepos()
         reloadRulesFromDisk()
@@ -287,9 +301,38 @@ final class ProSourceEngine: ObservableObject {
 
     func loadCustomRepos() {
         if let data = try? Data(contentsOf: ProPaths.customReposURL),
-           let decoded = try? JSONDecoder().decode([ProCustomRepo].self, from: data) {
+           let decoded = try? JSONDecoder().decode([ProCustomRepo].self, from: data),
+           !decoded.isEmpty {
             customRepos = decoded
+        } else {
+            customRepos = Self.defaultRecommendedRepos
+            saveCustomRepos()
         }
+    }
+
+    func restoreDefaultRepos() {
+        for repo in Self.defaultRecommendedRepos {
+            if !customRepos.contains(where: { $0.url == repo.url }) {
+                customRepos.append(repo)
+            }
+        }
+        saveCustomRepos()
+        Task { await refreshAllSources() }
+    }
+
+    func toggleCustomRepo(id: String) {
+        if let idx = customRepos.firstIndex(where: { $0.id == id }) {
+            customRepos[idx].enabled.toggle()
+            saveCustomRepos()
+            Task { await refreshAllSources() }
+        }
+    }
+
+    var totalEnabledSourcesCount: Int {
+        let nativeCount = StoreVM.shared.sourcesList.filter(\.isEnabled).count
+        let proCount = customRepos.filter(\.enabled).count
+        let ruleCount = rules.filter(\.enabled).count
+        return nativeCount + proCount + ruleCount
     }
 
     func saveCustomRepos() {

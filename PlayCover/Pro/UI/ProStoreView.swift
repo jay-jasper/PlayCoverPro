@@ -45,7 +45,7 @@ struct ProStoreView: View {
                         ProGlassHeader(
                             icon: "sparkles.rectangle.stack.fill",
                             title: "多源聚合商店",
-                            subtitle: "已索引 \(sourceEngine.aggregatedApps.count) 款应用 · \(sourceEngine.customRepos.count + sourceEngine.rules.count) 个 Pro 订阅源"
+                            subtitle: "已索引 \(sourceEngine.aggregatedApps.count) 款应用 · \(sourceEngine.totalEnabledSourcesCount) 个已启用源"
                         )
                         Spacer()
 
@@ -62,10 +62,10 @@ struct ProStoreView: View {
                                         .background(
                                             Capsule(style: .continuous)
                                                 .fill(sourceEngine.selectedRegion == region
-                                                    ? Color.accentColor.opacity(0.28)
+                                                    ? Color.accentColor
                                                     : Color.clear)
                                         )
-                                        .foregroundColor(sourceEngine.selectedRegion == region ? .accentColor : .secondary)
+                                        .foregroundColor(sourceEngine.selectedRegion == region ? .white : .secondary)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -477,6 +477,10 @@ private struct ProSourceManagerSheet: View {
                         subtitle: "支持 PlayCover / AltStore JSON 源与外置热重载 HTML/JS 规则"
                     )
                     Spacer()
+                    Button("补齐推荐源") {
+                        sourceEngine.restoreDefaultRepos()
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     Button("打开规则目录") {
                         NSWorkspace.shared.open(ProPaths.sourceRulesDir)
                     }
@@ -515,6 +519,14 @@ private struct ProSourceManagerSheet: View {
                         } else {
                             ForEach(sourceEngine.customRepos) { repo in
                                 HStack {
+                                    Toggle("", isOn: Binding(
+                                        get: { repo.enabled },
+                                        set: { _ in sourceEngine.toggleCustomRepo(id: repo.id) }
+                                    ))
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                                    .controlSize(.small)
+
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(repo.name).font(.subheadline.weight(.semibold))
                                         Text(repo.url).font(.caption2).foregroundColor(.secondary).lineLimit(1)
