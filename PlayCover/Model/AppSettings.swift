@@ -16,10 +16,10 @@ struct AppSettingsData: Codable {
     var disableTimeout = false
     var displayRotation = 0
     var iosDeviceModel = "iPad13,8"
-    var windowWidth = 1920
-    var windowHeight = 1080
+    var windowWidth = 1280
+    var windowHeight = 720
     var customScaler = 2.0
-    var resolution = 1
+    var resolution = 6
     var aspectRatio = 1
     var notch: Bool = NSScreen.hasNotch()
     var bypass = false
@@ -64,10 +64,10 @@ struct AppSettingsData: Codable {
         disableTimeout = try container.decodeIfPresent(Bool.self, forKey: .disableTimeout) ?? false
         displayRotation = try container.decodeIfPresent(Int.self, forKey: .displayRotation) ?? 0
         iosDeviceModel = try container.decodeIfPresent(String.self, forKey: .iosDeviceModel) ?? "iPad13,8"
-        windowWidth = try container.decodeIfPresent(Int.self, forKey: .windowWidth) ?? 1920
-        windowHeight = try container.decodeIfPresent(Int.self, forKey: .windowHeight) ?? 1080
+        windowWidth = try container.decodeIfPresent(Int.self, forKey: .windowWidth) ?? 1280
+        windowHeight = try container.decodeIfPresent(Int.self, forKey: .windowHeight) ?? 720
         customScaler = try container.decodeIfPresent(Double.self, forKey: .customScaler) ?? 2.0
-        resolution = try container.decodeIfPresent(Int.self, forKey: .resolution) ?? 1
+        resolution = try container.decodeIfPresent(Int.self, forKey: .resolution) ?? 6
         aspectRatio = try container.decodeIfPresent(Int.self, forKey: .aspectRatio) ?? 1
         notch = try container.decodeIfPresent(Bool.self, forKey: .notch) ?? NSScreen.hasNotch()
         bypass = try container.decodeIfPresent(Bool.self, forKey: .bypass) ?? false
