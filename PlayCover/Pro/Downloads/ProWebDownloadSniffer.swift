@@ -52,6 +52,7 @@ struct ProWebDownloadSnifferSheet: View {
             ProSnifferWebView(
                 initialURL: taskItem.appItem.downloadSpec.primaryURL,
                 currentURLString: $currentURLString,
+                statusHint: $statusHint,
                 onCaptured: { url, headers in
                     ProDownloadEngine.shared.completeSniffing(for: taskItem, url: url, headers: headers)
                 }
@@ -67,10 +68,11 @@ struct ProWebDownloadSnifferSheet: View {
 private struct ProSnifferWebView: NSViewRepresentable {
     let initialURL: URL
     @Binding var currentURLString: String
+    @Binding var statusHint: String
     let onCaptured: (URL, [String: String]) -> Void
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(currentURLString: $currentURLString, onCaptured: onCaptured)
+        Coordinator(currentURLString: $currentURLString, statusHint: $statusHint, onCaptured: onCaptured)
     }
 
     func makeNSView(context: Context) -> WKWebView {
@@ -87,12 +89,25 @@ private struct ProSnifferWebView: NSViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKDownloadDelegate {
         @Binding var currentURLString: String
+        @Binding var statusHint: String
         let onCaptured: (URL, [String: String]) -> Void
         private var hasCaptured = false
 
-        init(currentURLString: Binding<String>, onCaptured: @escaping (URL, [String: String]) -> Void) {
+        init(currentURLString: Binding<String>, statusHint: Binding<String>, onCaptured: @escaping (URL, [String: String]) -> Void) {
             self._currentURLString = currentURLString
+            self._statusHint = statusHint
             self.onCaptured = onCaptured
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            webView.evaluateJavaScript("document.body ? document.body.innerText.slice(0, 300) : ''") { result, _ in
+                if let text = result as? String,
+                   text.localizedCaseInsensitiveContains("Invalid app ID") || text.localizedCaseInsensitiveContains("404 Not Found") {
+                    DispatchQueue.main.async {
+                        self.statusHint = "⚠️ 该源的下载链接已失效（\(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(48))），建议关闭并在商店筛选「仅看直链可装」或切换其他源"
+                    }
+                }
+            }
         }
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

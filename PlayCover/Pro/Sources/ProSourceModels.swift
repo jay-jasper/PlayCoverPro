@@ -72,7 +72,18 @@ public struct ProAggregatedApp: Identifiable, Hashable, Sendable {
     public var variants: [ProStoreAppItem]
 
     public var recommendedVariant: ProStoreAppItem {
-        variants.first!
+        // Prefer direct .ipa download links over web landing pages when versions match
+        variants.first(where: {
+            if case .direct = $0.downloadSpec { return true }
+            return false
+        }) ?? variants.first!
+    }
+
+    public var hasDirectDownload: Bool {
+        variants.contains {
+            if case .direct = $0.downloadSpec { return true }
+            return false
+        }
     }
 }
 

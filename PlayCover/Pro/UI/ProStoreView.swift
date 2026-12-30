@@ -14,6 +14,7 @@ struct ProStoreView: View {
     @State private var searchText = ""
     @State private var selectedCategory: String = "全部"
     @State private var selectedSourceFilter: String = "全部源"
+    @State private var directLinksOnly = false
     @State private var showAddRepoSheet = false
     @State private var newRepoName = ""
     @State private var newRepoURL = ""
@@ -36,11 +37,12 @@ struct ProStoreView: View {
         return sourceEngine.aggregatedApps.filter { app in
             let matchesCat = (selectedCategory == "全部") || (app.category == selectedCategory)
             let matchesSrc = (selectedSourceFilter == "全部源") || app.variants.contains(where: { $0.sourceName == selectedSourceFilter })
+            let matchesDirect = !directLinksOnly || app.hasDirectDownload
             let matchesQuery = q.isEmpty
                 || app.name.lowercased().contains(q)
                 || app.bundleID.lowercased().contains(q)
                 || (app.category?.lowercased().contains(q) ?? false)
-            return matchesCat && matchesSrc && matchesQuery
+            return matchesCat && matchesSrc && matchesDirect && matchesQuery
         }
     }
 
@@ -140,6 +142,28 @@ struct ProStoreView: View {
                     if availableSourceNames.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
+                                Button {
+                                    directLinksOnly.toggle()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "bolt.fill").font(.caption2)
+                                        Text("仅看直链可装")
+                                    }
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(directLinksOnly ? Color.green.opacity(0.26) : Color.primary.opacity(0.06))
+                                    )
+                                    .foregroundColor(directLinksOnly ? .green : .secondary)
+                                    .overlay(
+                                        Capsule(style: .continuous)
+                                            .strokeBorder(directLinksOnly ? Color.green.opacity(0.55) : Color.white.opacity(0.16), lineWidth: 0.8)
+                                    )
+                                }
+                                .buttonStyle(.plain)
+
                                 ForEach(availableSourceNames, id: \.self) { src in
                                     Button {
                                         selectedSourceFilter = src
@@ -404,7 +428,14 @@ private struct ProStoreAppCard: View {
                     .lineLimit(1)
                 HStack(spacing: 6) {
                     ProGlassPill(text: "v\(app.latestVersion)", color: .blue)
-                    ProGlassPill(text: "\(app.variants.count) 源", color: .teal)
+                    ProGlassPill(
+                        text: app.hasDirectDownload ? "直链" : "网页",
+                        color: app.hasDirectDownload ? .green : .purple,
+                        icon: app.hasDirectDownload ? "bolt.fill" : "safari"
+                    )
+                    if app.variants.count > 1 {
+                        ProGlassPill(text: "\(app.variants.count) 源", color: .teal)
+                    }
                 }
                 if let cat = app.category {
                     Text(cat)

@@ -267,6 +267,81 @@ struct ProRuleBasedProvider: ProSourceProvider {
     }
 }
 
+// MARK: - Open-Source GitHub Releases IPA Provider
+struct ProGitHubReleaseRepo: Codable, Identifiable, Hashable, Sendable {
+    var id: String { ownerRepo }
+    let name: String
+    let ownerRepo: String // e.g. "Aidoku/Aidoku"
+    let bundleID: String
+    let category: String
+}
+
+struct ProGitHubReleasesProvider: ProSourceProvider {
+    let repos: [ProGitHubReleaseRepo]
+    var id: String { "pro.github.releases" }
+    var displayName: String { "GitHub 开源直链" }
+
+    func fetchCatalog() async throws -> [ProStoreAppItem] {
+        var results: [ProStoreAppItem] = []
+        await withTaskGroup(of: ProStoreAppItem?.self) { group in
+            for repo in repos {
+                group.addTask {
+                    await fetchLatestIPA(for: repo)
+                }
+            }
+            for await item in group {
+                if let item { results.append(item) }
+            }
+        }
+        return results
+    }
+
+    func search(query: String) async throws -> [ProStoreAppItem] {
+        let all = try await fetchCatalog()
+        let q = query.lowercased()
+        return q.isEmpty ? all : all.filter { $0.name.lowercased().contains(q) || $0.bundleID.lowercased().contains(q) }
+    }
+
+    private func fetchLatestIPA(for repo: ProGitHubReleaseRepo) async -> ProStoreAppItem? {
+        guard let url = URL(string: "https://api.github.com/repos/\(repo.ownerRepo)/releases/latest") else { return nil }
+        var req = URLRequest(url: url)
+        req.timeoutInterval = 8
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("PlayCoverPro/1.0", forHTTPHeaderField: "User-Agent")
+
+        struct GHRelease: Decodable {
+            struct Asset: Decodable {
+                let name: String
+                let size: Int64?
+                let browser_download_url: String
+            }
+            let tag_name: String?
+            let body: String?
+            let assets: [Asset]?
+        }
+
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+              let release = try? JSONDecoder().decode(GHRelease.self, from: data),
+              let ipaAsset = release.assets?.first(where: { $0.name.lowercased().hasSuffix(".ipa") }),
+              let dlURL = URL(string: ipaAsset.browser_download_url) else {
+            return nil
+        }
+
+        return ProStoreAppItem(
+            bundleID: repo.bundleID,
+            name: repo.name,
+            version: release.tag_name ?? "latest",
+            downloadSpec: .direct(url: dlURL, headers: [:]),
+            sizeBytes: ipaAsset.size,
+            sourceID: id,
+            sourceName: displayName,
+            category: repo.category,
+            releaseNotes: release.body
+        )
+    }
+}
+
 // MARK: - Main Multi-Source Aggregator Engine
 @MainActor
 final class ProSourceEngine: ObservableObject {
@@ -278,7 +353,17 @@ final class ProSourceEngine: ObservableObject {
     @Published var appStoreSearchResults: [ProITunesMetadata] = []
     @Published var isLoading = false
     @Published var offlineSources: [String: String] = [:]
+    @Published var sourceAppCounts: [String: Int] = [:]
     @Published var selectedRegion: String = "cn"
+
+    static let defaultGitHubReleaseRepos: [ProGitHubReleaseRepo] = [
+        ProGitHubReleaseRepo(name: "Aidoku (开源漫画)", ownerRepo: "Aidoku/Aidoku", bundleID: "xyz.skitty.Aidoku", category: "Reading"),
+        ProGitHubReleaseRepo(name: "Feather (开源签名工具)", ownerRepo: "khcrysalis/Feather", bundleID: "kh.crysalis.feather", category: "Utilities"),
+        ProGitHubReleaseRepo(name: "SideStore", ownerRepo: "SideStore/SideStore", bundleID: "com.SideStore.SideStore", category: "Utilities"),
+        ProGitHubReleaseRepo(name: "LiveContainer", ownerRepo: "LiveContainer/LiveContainer", bundleID: "com.kdt.livecontainer", category: "Utilities"),
+        ProGitHubReleaseRepo(name: "PojavLauncher (Minecraft Java)", ownerRepo: "PojavLauncherTeam/PojavLauncher_iOS", bundleID: "net.kdt.pojavlauncher", category: "Games"),
+        ProGitHubReleaseRepo(name: "UTM SE (开源虚拟机)", ownerRepo: "utmapp/UTM", bundleID: "com.utmapp.UTM-SE", category: "Utilities")
+    ]
 
     static let defaultRecommendedRepos: [ProCustomRepo] = [
         ProCustomRepo(id: "default.sidestore.community", name: "SideStore Community", url: "https://community-apps.sidestore.io/sidecommunity.json"),
@@ -288,10 +373,16 @@ final class ProSourceEngine: ObservableObject {
         ProCustomRepo(id: "default.ripestore", name: "RipeStore", url: "https://raw.githubusercontent.com/RipeStore/repos/main/RipeStore.json"),
         ProCustomRepo(id: "default.provenance", name: "Provenance EMU", url: "https://provenance-emu.com/apps.json"),
         ProCustomRepo(id: "default.utm", name: "UTM Official", url: "https://alt.getutm.app"),
-        ProCustomRepo(id: "default.oatmealdome", name: "OatmealDome", url: "https://altstore.oatmealdome.me"),
-        ProCustomRepo(id: "default.yattee", name: "Yattee Video", url: "https://repos.yattee.stream/alt/apps.json"),
+        ProCustomRepo(id: "default.oatmealdome", name: "OatmealDome (DolphiniOS)", url: "https://altstore.oatmealdome.me"),
         ProCustomRepo(id: "default.manicemu", name: "Manic EMU", url: "https://apps.manicemu.site/altstore"),
-        ProCustomRepo(id: "default.livecontainer", name: "LiveContainer", url: "https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps.json")
+        ProCustomRepo(id: "default.livecontainer", name: "LiveContainer", url: "https://github.com/LiveContainer/LiveContainer/releases/download/1.0/apps.json"),
+        ProCustomRepo(id: "default.stikdebug", name: "StikDebug", url: "https://stikdebug.xyz/index.json"),
+        ProCustomRepo(id: "default.geode", name: "Geode iOS", url: "https://ios-repo.geode-sdk.org/altsource/main.json"),
+        ProCustomRepo(id: "default.crystall1ne", name: "Crystall1ne", url: "https://alt.crystall1ne.dev"),
+        ProCustomRepo(id: "default.pokemmo", name: "PokeMMO", url: "https://pokemmo.eu/altstore/"),
+        ProCustomRepo(id: "default.odyssey", name: "Odyssey", url: "https://theodyssey.dev/altstore/odysseysource.json"),
+        ProCustomRepo(id: "default.ppsspp", name: "PPSSPP / AltSource", url: "https://raw.githubusercontent.com/arichornlover/arichornlover.github.io/main/apps.json"),
+        ProCustomRepo(id: "default.feather", name: "Feather Official", url: "https://raw.githubusercontent.com/khcrysalis/Feather/main/app-repo.json")
     ]
 
     private init() {
@@ -397,16 +488,21 @@ final class ProSourceEngine: ObservableObject {
             providers.append(ProRuleBasedProvider(rule: rule))
         }
 
+        // 4. Built-in Open-Source GitHub Releases direct IPA aggregator
+        providers.append(ProGitHubReleasesProvider(repos: Self.defaultGitHubReleaseRepos))
+
         return providers
     }
 
     func refreshAllSources() async {
         isLoading = true
         offlineSources.removeAll()
+        sourceAppCounts.removeAll()
         let providers = buildProviders()
 
         var collected: [ProStoreAppItem] = []
         var errors: [String: String] = [:]
+        var counts: [String: Int] = [:]
 
         await withTaskGroup(of: (String, Result<[ProStoreAppItem], Error>).self) { group in
             for provider in providers {
@@ -423,6 +519,7 @@ final class ProSourceEngine: ObservableObject {
                 switch result {
                 case .success(let items):
                     collected.append(contentsOf: items)
+                    counts[name] = items.count
                 case .failure(let err):
                     errors[name] = err.localizedDescription
                 }
@@ -430,6 +527,7 @@ final class ProSourceEngine: ObservableObject {
         }
 
         offlineSources = errors
+        sourceAppCounts = counts
         aggregatedApps = Self.aggregate(items: collected)
         isLoading = false
 
