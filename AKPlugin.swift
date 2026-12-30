@@ -32,9 +32,41 @@ class AKPlugin: NSObject, Plugin {
     private var saveFrameWorkItem: DispatchWorkItem?
     private let saveFrameQueue = DispatchQueue(label: "io.playcover.pro.saveframe", qos: .utility)
 
+    // MARK: - Game window
+
+    private weak var cachedGameWindow: NSWindow?
+
+    /// The window the game draws in. System windows of the same process (settings, open panels, alerts)
+    /// must never be restyled, nor have their input taken by the key mapper.
+    private var gameWindow: NSWindow? {
+        if let cachedGameWindow { return cachedGameWindow }
+        let windows = NSApplication.shared.windows
+        // UIKit hosts app scenes in UINSWindow. Until one exists, fall back without caching the guess
+        if let host = windows.first(where: { Self.hostsUIKitScene($0) }) {
+            cachedGameWindow = host
+            return host
+        }
+        return windows.first
+    }
+
+    private static func hostsUIKitScene(_ window: NSWindow) -> Bool {
+        guard let hostClass = NSClassFromString("UINSWindow") else { return false }
+        return window.isKind(of: hostClass)
+    }
+
+    private func isGameWindow(_ window: NSWindow) -> Bool {
+        window === gameWindow
+    }
+
+    /// Events without a window (e.g. while the cursor is locked) belong to the game.
+    private func isForGame(_ event: NSEvent) -> Bool {
+        guard let window = event.window else { return true }
+        return isGameWindow(window)
+    }
+
     required override init() {
         super.init()
-        if let window = NSApplication.shared.windows.first {
+        if let window = gameWindow {
             configureDesktopWindow(window)
             restoreSavedOrDefaultFrame(for: window)
         }
@@ -44,7 +76,7 @@ class AKPlugin: NSObject, Plugin {
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main) { [weak self] notif in
-                guard let self, let win = notif.object as? NSWindow else { return }
+                guard let self, let win = notif.object as? NSWindow, self.isGameWindow(win) else { return }
                 self.configureDesktopWindow(win)
                 if !self.didRestoreInitialFrame {
                     self.restoreSavedOrDefaultFrame(for: win)
@@ -56,28 +88,30 @@ class AKPlugin: NSObject, Plugin {
             forName: NSWindow.didEndLiveResizeNotification,
             object: nil,
             queue: .main) { [weak self] notif in
-                guard let self, let win = notif.object as? NSWindow else { return }
+                guard let self, let win = notif.object as? NSWindow, self.isGameWindow(win) else { return }
                 self.scheduleSaveWindowFrame(win, immediate: true)
         }
         NotificationCenter.default.addObserver(
             forName: NSWindow.willCloseNotification,
             object: nil,
             queue: .main) { [weak self] notif in
-                guard let self, let win = notif.object as? NSWindow else { return }
+                guard let self, let win = notif.object as? NSWindow, self.isGameWindow(win) else { return }
                 self.scheduleSaveWindowFrame(win, immediate: true)
+                // A closed window can stay alive; the game may open a new one
+                self.cachedGameWindow = nil
         }
         NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification,
             object: nil,
             queue: .main) { [weak self] notif in
-                guard let self, let win = notif.object as? NSWindow else { return }
+                guard let self, let win = notif.object as? NSWindow, self.isGameWindow(win) else { return }
                 guard !win.inLiveResize else { return }
                 self.scheduleSaveWindowFrame(win, immediate: false)
         }
 
         // Secondary pass after Catalyst/Unity finishes initial layout so first-launch window stays windowed & sized cleanly
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
-            guard let self, let win = NSApplication.shared.windows.first else { return }
+            guard let self, let win = self.gameWindow else { return }
             self.configureDesktopWindow(win)
             if !self.didRestoreInitialFrame {
                 self.restoreSavedOrDefaultFrame(for: win)
@@ -186,11 +220,11 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var mousePoint: CGPoint {
-        NSApplication.shared.windows.first?.mouseLocationOutsideOfEventStream ?? CGPoint()
+        gameWindow?.mouseLocationOutsideOfEventStream ?? CGPoint()
     }
 
     var windowFrame: CGRect {
-        NSApplication.shared.windows.first?.frame ?? CGRect()
+        gameWindow?.frame ?? CGRect()
     }
 
     var isMainScreenEqualToFirst: Bool {
@@ -202,7 +236,7 @@ class AKPlugin: NSObject, Plugin {
     }
 
     var isFullscreen: Bool {
-        (NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first)?.styleMask.contains(.fullScreen) ?? false
+        gameWindow?.styleMask.contains(.fullScreen) ?? false
     }
 
     var cmdPressed: Bool = false
@@ -251,10 +285,14 @@ class AKPlugin: NSObject, Plugin {
             }
             return false
         }
+        // Keys pressed in the game are also released there, even if another window became key meanwhile
+        var heldKeys = Set<UInt16>()
         NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { event in
             if checkCmd(modifier: event.modifierFlags) {
                 return event
             }
+            guard self.isForGame(event) else { return event }
+            heldKeys.insert(event.keyCode)
             let consumed = keyboard(event.keyCode, true, event.isARepeat,
                                     event.modifierFlags.contains(.control))
             if consumed {
@@ -263,9 +301,11 @@ class AKPlugin: NSObject, Plugin {
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: .keyUp, handler: { event in
+            let wasHeld = heldKeys.remove(event.keyCode) != nil
             if checkCmd(modifier: event.modifierFlags) {
                 return event
             }
+            guard wasHeld || self.isForGame(event) else { return event }
             let consumed = keyboard(event.keyCode, false, false,
                                     event.modifierFlags.contains(.control))
             if consumed {
@@ -281,6 +321,8 @@ class AKPlugin: NSObject, Plugin {
             let changed = self.modifierFlag ^ event.modifierFlags.rawValue
             self.modifierFlag = event.modifierFlags.rawValue
             let changedFlags = NSEvent.ModifierFlags(rawValue: changed)
+            // Releases always go through, so that no modifier stays pressed in the game
+            guard !pressed || self.isForGame(event) else { return event }
             if pressed && changedFlags.contains(.option) {
                 if swapMode() {
                     return nil
@@ -299,6 +341,7 @@ class AKPlugin: NSObject, Plugin {
     func setupMouseMoved(_ mouseMoved: @escaping (CGFloat, CGFloat) -> Bool) {
         let mask: NSEvent.EventTypeMask = [.leftMouseDragged, .otherMouseDragged, .rightMouseDragged]
         NSEvent.addLocalMonitorForEvents(matching: mask, handler: { event in
+            guard self.isForGame(event) else { return event }
             let consumed = mouseMoved(event.deltaX, event.deltaY)
             if consumed {
                 return nil
@@ -307,7 +350,9 @@ class AKPlugin: NSObject, Plugin {
         })
         // transpass mouse moved event when no button pressed, for traffic light button to light up
         NSEvent.addLocalMonitorForEvents(matching: .mouseMoved, handler: { event in
-            _ = mouseMoved(event.deltaX, event.deltaY)
+            if self.isForGame(event) {
+                _ = mouseMoved(event.deltaX, event.deltaY)
+            }
             return event
         })
     }
@@ -318,14 +363,11 @@ class AKPlugin: NSObject, Plugin {
 
         // Helper to detect whether the event is inside any of the window "traffic-light" buttons
         func isInTrafficLightArea(_ event: NSEvent) -> Bool {
-            if self.hideTitleBarSetting == false {
-                return false
-            }
             guard let win = event.window else { return false }
             let pointInWindow = event.locationInWindow
             let buttonTypes: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton, .fullScreenButton]
             for type in buttonTypes {
-                if let button = win.standardWindowButton(type) {
+                if let button = win.standardWindowButton(type), !button.isHiddenOrHasHiddenAncestor {
                     let localPoint = button.convert(pointInWindow, from: nil) // convert from window coords
                     if button.bounds.contains(localPoint) {
                         return true
@@ -335,7 +377,14 @@ class AKPlugin: NSObject, Plugin {
             return false
         }
 
+        // A release is only offered to the game when it also got the press. Taking any other release
+        // leaves the clicked control waiting for it, e.g. the close button of the settings window.
+        var pressedInGame = Set<Int>()
+
         NSEvent.addLocalMonitorForEvents(matching: downType, handler: { event in
+            guard let win = event.window, self.isGameWindow(win) else {
+                return event
+            }
             // Always allow clicks on the window traffic-light buttons to pass through
             if isInTrafficLightArea(event) {
                 return event
@@ -343,7 +392,7 @@ class AKPlugin: NSObject, Plugin {
 
             // Detect double-clicks on the title-bar area (respecting system preference)
 
-            if left && event.clickCount == 2, self.hideTitleBarSetting, let win = event.window {
+            if left && event.clickCount == 2, self.hideTitleBarSetting {
                 let contentRect = win.contentLayoutRect
                 // Title-bar area is the region above contentLayoutRect
                 if event.locationInWindow.y > contentRect.maxY {
@@ -352,18 +401,14 @@ class AKPlugin: NSObject, Plugin {
                 }
             }
 
-            // For traffic light buttons when fullscreen
-            guard let mainWin = NSApplication.shared.windows.first, event.window == mainWin else {
-                return event
-            }
             if consumed(event.buttonNumber, true) {
+                pressedInGame.insert(event.buttonNumber)
                 return nil
             }
             return event
         })
         NSEvent.addLocalMonitorForEvents(matching: upType, handler: { event in
-            // Always allow releases on the traffic-light buttons to pass through
-            if isInTrafficLightArea(event) {
+            guard pressedInGame.remove(event.buttonNumber) != nil else {
                 return event
             }
             if consumed(event.buttonNumber, false) {
@@ -375,6 +420,7 @@ class AKPlugin: NSObject, Plugin {
 
     func setupScrollWheel(_ onMoved: @escaping (CGFloat, CGFloat) -> Bool) {
         NSEvent.addLocalMonitorForEvents(matching: NSEvent.EventTypeMask.scrollWheel, handler: { event in
+            guard self.isForGame(event) else { return event }
             var deltaX = event.scrollingDeltaX, deltaY = event.scrollingDeltaY
             if !event.hasPreciseScrollingDeltas {
                 deltaX *= 16
@@ -400,8 +446,35 @@ class AKPlugin: NSObject, Plugin {
 
     private var fileDropOverlay: ProFileDropOverlayView?
 
+    func setupScrollScale(_ factor: @escaping () -> CGFloat) {
+        NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            guard self.isForGame(event) else { return event }
+            let scale = Double(factor())
+            guard scale != 1, let copy = event.cgEvent?.copy() else { return event }
+
+            let lineFields: [CGEventField] = [.scrollWheelEventDeltaAxis1, .scrollWheelEventDeltaAxis2]
+            let preciseFields: [CGEventField] = [
+                .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis2,
+                .scrollWheelEventPointDeltaAxis1, .scrollWheelEventPointDeltaAxis2
+            ]
+            // Read everything first: writing the line delta makes the system recompute the other fields
+            let lines = lineFields.map { Double(copy.getIntegerValueField($0)) }
+            let precise = preciseFields.map { copy.getDoubleValueField($0) }
+            for (field, value) in zip(lineFields, lines) {
+                copy.setIntegerValueField(field, value: Int64((value * scale).rounded()))
+            }
+            for (field, value) in zip(preciseFields, precise) {
+                copy.setDoubleValueField(field, value: value * scale)
+            }
+            // An event that lost its window would not reach the app at all
+            guard let scaled = NSEvent(cgEvent: copy), scaled.windowNumber == event.windowNumber else { return event }
+            return scaled
+        }
+    }
+
     func setupMagnify(_ handler: @escaping (CGFloat, Bool) -> Bool) {
         NSEvent.addLocalMonitorForEvents(matching: .magnify) { event in
+            guard self.isForGame(event) else { return event }
             let ended = event.phase == .ended || event.phase == .cancelled
             if handler(event.magnification, ended) {
                 return nil
@@ -410,19 +483,31 @@ class AKPlugin: NSObject, Plugin {
         }
     }
 
-    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, String?) -> Bool) {
+    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, Bool, String?) -> Bool) {
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).rawValue
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            guard self.isForGame(event) else {
+                // System windows of an iOS app have no menu item that closes them
+                let closes = event.keyCode == 53 || (modifiers == .command && event.charactersIgnoringModifiers == "w")
+                if closes, let window = event.window, window.styleMask.contains(.closable), window.attachedSheet == nil {
+                    window.performClose(nil)
+                    return nil
+                }
+                return event
+            }
+            let flags = modifiers.rawValue
             let chars = event.charactersIgnoringModifiers
-            if handler(event.keyCode, flags, chars) {
+            if handler(event.keyCode, flags, event.isARepeat, chars) {
                 return nil
             }
             return event
         }
     }
 
+    var isWindowFloating: Bool { gameWindow?.level == .floating }
+
     func toggleFloatingWindow() -> Bool {
-        guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first else {
+        guard let window = gameWindow else {
             return false
         }
         let nextFloating = window.level != .floating
@@ -431,7 +516,7 @@ class AKPlugin: NSObject, Plugin {
     }
 
     func setWindowAspectPreset(width: CGFloat, height: CGFloat, freeResize: Bool) {
-        guard let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first else {
+        guard let window = gameWindow else {
             return
         }
         // Exit macOS fullscreen first so resizing never leaves giant black fullscreen letterbox bars
@@ -469,7 +554,7 @@ class AKPlugin: NSObject, Plugin {
     }
 
     func hideMainWindow() {
-        if let window = NSApplication.shared.keyWindow ?? NSApplication.shared.windows.first {
+        if let window = gameWindow {
             if window.styleMask.contains(.fullScreen) {
                 window.toggleFullScreen(nil)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
@@ -522,15 +607,15 @@ class AKPlugin: NSObject, Plugin {
             self.fileDropOverlay = overlay
         }
 
-        if let window = NSApplication.shared.windows.first {
+        if let window = gameWindow {
             attachOverlay(window)
         }
         NotificationCenter.default.addObserver(
             forName: NSWindow.didBecomeKeyNotification,
             object: nil,
             queue: .main
-        ) { notif in
-            if let window = notif.object as? NSWindow {
+        ) { [weak self] notif in
+            if let self, let window = notif.object as? NSWindow, self.isGameWindow(window) {
                 attachOverlay(window)
             }
         }

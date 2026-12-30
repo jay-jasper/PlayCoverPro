@@ -288,43 +288,67 @@ class MenuController {
     }
 
     class func proMenu() -> UIMenu {
+        func group(_ children: [UIMenuElement]) -> UIMenu {
+            UIMenu(title: "", options: .displayInline, children: children)
+        }
+        let ratioNames = ["横屏 16:9", "横屏 16:10", "平板 4:3", "手机竖屏", "自由拉伸"]
+        let ratios = UIMenu(
+            title: "窗口比例",
+            image: UIImage(systemName: "aspectratio"),
+            children: ratioNames.enumerated().map { index, title in
+                UICommand(title: title, action: #selector(UIApplication.proApplyWindowRatio(_:)),
+                          propertyList: ["ratioIndex": index])
+            } + [group([
+                UIKeyCommand(title: "切换到下一个比例", action: #selector(UIApplication.proCycleWindowAspect(_:)),
+                             input: "R", modifierFlags: [.command, .shift])
+            ])]
+        )
         let items: [UIMenuElement] = [
-            UIKeyCommand(
-                title: "切换窗口置顶",
-                image: UIImage(systemName: "pin.fill"),
-                action: #selector(UIApplication.proToggleAlwaysOnTop(_:)),
-                input: "P",
-                modifierFlags: [.command, .shift]
-            ),
-            UIKeyCommand(
-                title: "切换窗口比例 (竖屏/平板/横屏)",
-                image: UIImage(systemName: "aspectratio"),
-                action: #selector(UIApplication.proCycleWindowAspect(_:)),
-                input: "R",
-                modifierFlags: [.command, .shift]
-            ),
-            UIKeyCommand(
-                title: "在 Finder 中打开沙盒目录",
-                image: UIImage(systemName: "folder"),
-                action: #selector(UIApplication.proOpenSandboxDocuments(_:)),
-                input: "O",
-                modifierFlags: [.command, .shift]
-            ),
-            UICommand(
-                title: "切换触控模拟滚轮",
-                image: UIImage(systemName: "computermouse"),
-                action: #selector(UIApplication.proToggleTouchScroll(_:))
-            ),
-            UICommand(
-                title: "开/关日常快捷键宏",
-                image: UIImage(systemName: "bolt.circle"),
-                action: #selector(UIApplication.proToggleMacros(_:))
-            ),
-            UICommand(
-                title: "显示/隐藏贴边悬浮工具栏",
-                image: UIImage(systemName: "sidebar.right"),
-                action: #selector(UIApplication.proToggleFloatingToolbar(_:))
-            )
+            group([
+                UIKeyCommand(
+                    title: "控制面板",
+                    image: UIImage(systemName: "slider.horizontal.3"),
+                    action: #selector(UIApplication.proToggleControlPanel(_:)),
+                    input: "M",
+                    modifierFlags: [.command, .shift]
+                )
+            ]),
+            group([
+                UIKeyCommand(
+                    title: "窗口置顶",
+                    image: UIImage(systemName: "pin"),
+                    action: #selector(UIApplication.proToggleAlwaysOnTop(_:)),
+                    input: "P",
+                    modifierFlags: [.command, .shift]
+                ),
+                ratios
+            ]),
+            group([
+                UICommand(
+                    title: "触控滚轮",
+                    image: UIImage(systemName: "computermouse"),
+                    action: #selector(UIApplication.proToggleTouchScroll(_:))
+                ),
+                UICommand(
+                    title: "快捷键宏",
+                    image: UIImage(systemName: "bolt"),
+                    action: #selector(UIApplication.proToggleMacros(_:))
+                )
+            ]),
+            group([
+                UIKeyCommand(
+                    title: "打开沙盒目录",
+                    image: UIImage(systemName: "folder"),
+                    action: #selector(UIApplication.proOpenSandboxDocuments(_:)),
+                    input: "O",
+                    modifierFlags: [.command, .shift]
+                ),
+                UICommand(
+                    title: "显示/隐藏贴边按钮",
+                    image: UIImage(systemName: "sidebar.right"),
+                    action: #selector(UIApplication.proToggleFloatingToolbar(_:))
+                )
+            ])
         ]
         return UIMenu(
             title: "PlayCover Pro",

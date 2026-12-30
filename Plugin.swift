@@ -33,8 +33,12 @@ public protocol Plugin: NSObjectProtocol {
     func setMenuBarVisible(_ value: Bool)
 
     // MARK: - PlayCover Pro AppKit Bridge
+    /// Multiplies native scroll events by the returned factor; negative values invert the direction.
+    func setupScrollScale(_ factor: @escaping () -> CGFloat)
     func setupMagnify(_ handler: @escaping (CGFloat, Bool) -> Bool)
-    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, String?) -> Bool)
+    /// Handler arguments: key code, modifier flags, whether this is an auto-repeat, characters
+    func setupProShortcuts(_ handler: @escaping (UInt16, UInt, Bool, String?) -> Bool)
+    var isWindowFloating: Bool { get }
     func toggleFloatingWindow() -> Bool
     func setWindowAspectPreset(width: CGFloat, height: CGFloat, freeResize: Bool)
     func hideMainWindow()

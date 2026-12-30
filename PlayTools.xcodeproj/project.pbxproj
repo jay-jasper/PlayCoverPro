@@ -95,6 +95,7 @@
 		6E16E3FF16800BD6A798DC39 /* ProManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A16DD9F5E458AB2BCD658A1A /* ProManager.swift */; };
 		C5C2ED804EFE13B9C809DCF8 /* ProWindowAndHotkey.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */; };
 		026629E109A88B31C00F56BD /* ProFloatingToolbar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EEE8655E1346468988828A5 /* ProFloatingToolbar.swift */; };
+		5C1A7E60D2B94F3182E6A701 /* ProControlPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C1A7E60D2B94F3182E6A702 /* ProControlPanel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -205,6 +206,7 @@
 		A16DD9F5E458AB2BCD658A1A /* ProManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProManager.swift"; path = "ProManager.swift"; sourceTree = "<group>"; };
 		B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProWindowAndHotkey.swift"; path = "ProWindowAndHotkey.swift"; sourceTree = "<group>"; };
 		0EEE8655E1346468988828A5 /* ProFloatingToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProFloatingToolbar.swift"; path = "ProFloatingToolbar.swift"; sourceTree = "<group>"; };
+		5C1A7E60D2B94F3182E6A702 /* ProControlPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = "ProControlPanel.swift"; path = "ProControlPanel.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -580,6 +582,7 @@
 			isa = PBXGroup;
 			children = (
 				0EEE8655E1346468988828A5 /* ProFloatingToolbar.swift */,
+				5C1A7E60D2B94F3182E6A702 /* ProControlPanel.swift */,
 				B6ED48C78D51DF6DC3720FF5 /* ProWindowAndHotkey.swift */,
 				A16DD9F5E458AB2BCD658A1A /* ProManager.swift */,
 				FE3117D7DF86735A3A92B005 /* ProMacroEngine.swift */,
@@ -748,6 +751,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				026629E109A88B31C00F56BD /* ProFloatingToolbar.swift in Sources */,
+				5C1A7E60D2B94F3182E6A701 /* ProControlPanel.swift in Sources */,
 				C5C2ED804EFE13B9C809DCF8 /* ProWindowAndHotkey.swift in Sources */,
 				6E16E3FF16800BD6A798DC39 /* ProManager.swift in Sources */,
 				3A7528CBB068F0BFE3686E22 /* ProMacroEngine.swift in Sources */,

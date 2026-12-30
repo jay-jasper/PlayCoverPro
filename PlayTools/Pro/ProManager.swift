@@ -25,16 +25,25 @@ public final class ProManager {
         ProWindowAndHotkey.shared.initialize(config: loaded)
         ProFileBridge.shared.initialize(config: loaded)
         ProMacroEngine.shared.initialize(bundleIdentifier: bundleID, enabled: loaded.macrosEnabled)
-        ProFloatingToolbar.shared.initialize(
-            enabled: loaded.floatingToolbarEnabled,
-            initialTouchScroll: loaded.scrollMode == .touchEmulated,
-            initialMacros: loaded.macrosEnabled
+        ProFloatingToolbar.shared.initialize(enabled: loaded.floatingToolbarEnabled)
+        ProControlPanel.shared.syncStates(
+            touchScroll: loaded.scrollMode == .touchEmulated,
+            macros: loaded.macrosEnabled
         )
     }
 }
 
 // MARK: - UIApplication Menu Selectors for PlayCover Pro
 extension UIApplication {
+    @objc func proToggleControlPanel(_ sender: AnyObject) {
+        ProControlPanel.shared.toggle()
+    }
+
+    @objc func proApplyWindowRatio(_ sender: AnyObject) {
+        guard let index = (sender.propertyList as? [String: Any])?["ratioIndex"] as? Int else { return }
+        ProWindowAndHotkey.shared.applyPreset(at: index)
+    }
+
     @objc func proToggleAlwaysOnTop(_ sender: AnyObject) {
         ProWindowAndHotkey.shared.toggleAlwaysOnTop()
     }

@@ -20,6 +20,7 @@ final class ProInputEnhancer {
     private var pinchTouchID2: Int?
     private var pinchDistance: CGFloat = 80
     private var pinchCenter: CGPoint = .zero
+    private var wheelPinchEndWorkItem: DispatchWorkItem?
 
     private var rightClickTouchID: Int?
     private var rightClickWorkItem: DispatchWorkItem?
@@ -33,7 +34,7 @@ final class ProInputEnhancer {
 
     func toggleTouchScrollMode() {
         config.scrollMode = (config.scrollMode == .touchEmulated) ? .nativeEnhanced : .touchEmulated
-        ProFloatingToolbar.shared.syncStates(touchScroll: config.scrollMode == .touchEmulated)
+        ProControlPanel.shared.syncStates(touchScroll: config.scrollMode == .touchEmulated)
         let label = config.scrollMode == .touchEmulated ? "触控模拟滚轮: 开" : "原生增强滚轮: 开"
         Toast.showHint(title: label)
     }
@@ -55,6 +56,7 @@ final class ProInputEnhancer {
 
     // MARK: - Scroll Enhancement
     private func setupScrollEnhancement() {
+        AKInterface.shared?.setupScrollScale { [weak self] in self?.nativeScrollFactor() ?? 1 }
         AKInterface.shared?.setupScrollWheel { [weak self] deltaX, deltaY in
             guard let self else { return false }
 
@@ -62,9 +64,13 @@ final class ProInputEnhancer {
             if self.config.pinchZoomEnabled, AKInterface.shared?.cmdPressed == true {
                 let mag = (deltaY / 180.0)
                 self.handlePinch(magnificationDelta: mag, ended: false)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
+                // Lift the fingers only once the wheel has been idle, not after every single event
+                self.wheelPinchEndWorkItem?.cancel()
+                let endWork = DispatchWorkItem { [weak self] in
                     self?.handlePinch(magnificationDelta: 0, ended: true)
                 }
+                self.wheelPinchEndWorkItem = endWork
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: endWork)
                 return true
             }
 
@@ -77,6 +83,17 @@ final class ProInputEnhancer {
             self.handleTouchScroll(dx: deltaX * speed * sign, dy: deltaY * speed * sign)
             return true
         }
+    }
+
+    /// Speed and direction for scrolling that the app handles itself.
+    private func nativeScrollFactor() -> CGFloat {
+        guard config.scrollMode == .nativeEnhanced else { return 1 }
+        if config.pinchZoomEnabled, AKInterface.shared?.cmdPressed == true { return 1 }
+        // The wheel is a game control here (camera zoom or a mapped drag), not scrolling
+        if mode.cursorHidden() || ActionDispatcher.getDispatchPriority(key: KeyCodeNames.scrollWheelDrag) != nil {
+            return 1
+        }
+        return CGFloat(config.scrollSpeed) * (config.invertScroll ? -1 : 1)
     }
 
     private func handleTouchScroll(dx: CGFloat, dy: CGFloat) {
@@ -153,8 +170,10 @@ final class ProInputEnhancer {
     func performBackGesture() {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = PlayScreen.shared.keyWindow else { return }
-            // First try dismissing keyboard if active
-            if window.endEditing(false), self.findFirstResponder(in: window) != nil {
+            // While typing, the first press only dismisses the keyboard. Check before endEditing:
+            // afterwards there is no first responder left to find.
+            if Self.hasActiveTextInput(in: window) {
+                window.endEditing(true)
                 return
             }
             // Synthesize iOS edge-swipe right from left edge
@@ -247,11 +266,10 @@ final class ProInputEnhancer {
         }
     }
 
-    private func findFirstResponder(in view: UIView) -> UIView? {
-        if view.isFirstResponder { return view }
-        for sub in view.subviews {
-            if let found = findFirstResponder(in: sub) { return found }
+    static func hasActiveTextInput(in view: UIView) -> Bool {
+        if view.isFirstResponder && view.conforms(to: UITextInput.self) {
+            return true
         }
-        return nil
+        return view.subviews.contains { hasActiveTextInput(in: $0) }
     }
 }

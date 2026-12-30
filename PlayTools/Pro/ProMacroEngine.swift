@@ -113,7 +113,7 @@ final class ProMacroEngine {
         if !isEnabled {
             stopAllAutoClickers()
         }
-        ProFloatingToolbar.shared.syncStates(macros: isEnabled)
+        ProControlPanel.shared.syncStates(macros: isEnabled)
         Toast.showHint(title: isEnabled ? "日常快捷键宏: 开" : "日常快捷键宏: 关")
     }
 
@@ -124,16 +124,18 @@ final class ProMacroEngine {
         activeTimers.removeAll()
     }
 
-    func handleKeyDown(keyCode: UInt16, character: String) -> Bool {
+    func handleKeyDown(character: String, isRepeat: Bool) -> Bool {
         guard isEnabled, !character.isEmpty else { return false }
+        // Match first: most keys have no macro, and the text input check walks the whole view tree
+        guard let action = profile.actions.first(where: { $0.key.lowercased() == character }) else {
+            return false
+        }
         // Do not intercept typing when user is focused in a text field
-        if let window = PlayScreen.shared.keyWindow, hasActiveTextInput(in: window) {
+        if let window = PlayScreen.shared.keyWindow, ProInputEnhancer.hasActiveTextInput(in: window) {
             return false
         }
-        guard let action = profile.actions.first(where: { $0.key.lowercased() == character.lowercased() }) else {
-            return false
-        }
-        execute(action)
+        // Auto-repeat would toggle the auto-clicker on and off and start overlapping swipes
+        if !isRepeat { execute(action) }
         return true
     }
 
@@ -189,15 +191,5 @@ final class ProMacroEngine {
         activeTimers[action.id] = timer
         timer.resume()
         Toast.showHint(title: "连点已启动: \(action.name)")
-    }
-
-    private func hasActiveTextInput(in view: UIView) -> Bool {
-        if view.isFirstResponder && (view is UITextField || view is UITextView || view.conforms(to: UITextInput.self)) {
-            return true
-        }
-        for sub in view.subviews {
-            if hasActiveTextInput(in: sub) { return true }
-        }
-        return false
     }
 }

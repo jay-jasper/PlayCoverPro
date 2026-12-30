@@ -62,33 +62,40 @@ final class ProWindowAndHotkey {
     }
 
     private func setupGlobalShortcuts() {
-        AKInterface.shared?.setupProShortcuts { [weak self] keyCode, flags, chars in
+        AKInterface.shared?.setupProShortcuts { [weak self] keyCode, flags, isRepeat, chars in
             guard let self else { return false }
             let hasCmd = (flags & self.flagCommand) != 0
             let hasShift = (flags & self.flagShift) != 0
             let lower = chars?.lowercased() ?? ""
 
+            // Esc -> Close the control panel first
+            if keyCode == self.keyCodeEscape && ProControlPanel.shared.isVisible {
+                if !isRepeat { ProControlPanel.shared.close() }
+                return true
+            }
+
             // Esc -> Back gesture (when no modifiers)
             if keyCode == self.keyCodeEscape && !hasCmd && self.config.escToBack {
-                ProInputEnhancer.shared.performBackGesture()
+                // Holding the key must not navigate back several times
+                if !isRepeat { ProInputEnhancer.shared.performBackGesture() }
                 return true
             }
 
             // Cmd + Shift + P -> Toggle Always on Top
             if hasCmd && hasShift && lower == "p" {
-                self.toggleAlwaysOnTop()
+                if !isRepeat { self.toggleAlwaysOnTop() }
                 return true
             }
 
             // Cmd + Shift + R -> Cycle Window Aspect Ratio
             if hasCmd && hasShift && lower == "r" {
-                self.cycleWindowAspectPreset()
+                if !isRepeat { self.cycleWindowAspectPreset() }
                 return true
             }
 
             // Cmd + Shift + O -> Open Sandbox Documents Folder in Finder
             if hasCmd && hasShift && lower == "o" {
-                self.openSandboxDocumentsInFinder()
+                if !isRepeat { self.openSandboxDocumentsInFinder() }
                 return true
             }
 
@@ -113,7 +120,7 @@ final class ProWindowAndHotkey {
 
             // Macro hotkeys (when not holding Command)
             if !hasCmd && self.config.macrosEnabled {
-                if ProMacroEngine.shared.handleKeyDown(keyCode: keyCode, character: lower) {
+                if ProMacroEngine.shared.handleKeyDown(character: lower, isRepeat: isRepeat) {
                     return true
                 }
             }
@@ -124,13 +131,19 @@ final class ProWindowAndHotkey {
 
     func toggleAlwaysOnTop() {
         let isFloating = AKInterface.shared?.toggleFloatingWindow() ?? false
-        ProFloatingToolbar.shared.syncStates(pinned: isFloating)
+        ProControlPanel.shared.refresh()
         Toast.showHint(title: isFloating ? "窗口已置顶" : "已取消窗口置顶")
     }
 
+    var presetTitles: [String] { ["16:9", "16:10", "4:3", "竖屏", "自由"] }
+
     func cycleWindowAspectPreset() {
-        let preset = presets[presetIndex % presets.count]
-        presetIndex = (presetIndex + 1) % presets.count
+        applyPreset(at: presetIndex)
+    }
+
+    func applyPreset(at index: Int) {
+        let preset = presets[index % presets.count]
+        presetIndex = (index + 1) % presets.count
         AKInterface.shared?.setWindowAspectPreset(
             width: preset.width,
             height: preset.height,

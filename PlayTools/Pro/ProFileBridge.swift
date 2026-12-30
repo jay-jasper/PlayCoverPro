@@ -38,7 +38,12 @@ final class ProFileBridge {
             let destDrop = uniqueDestination(in: dropDir, filename: sourceURL.lastPathComponent)
 
             if FileManager.default.isReadableFile(atPath: sourceURL.path) {
-                try? FileManager.default.copyItem(at: sourceURL, to: destDrop)
+                do {
+                    try FileManager.default.copyItem(at: sourceURL, to: destDrop)
+                } catch {
+                    print("[PlayTools Pro] Failed to import \(sourceURL.lastPathComponent): \(error)")
+                    continue
+                }
                 importedFileURLs.append(destDrop)
 
                 if imageExtensions.contains(ext),
@@ -47,7 +52,7 @@ final class ProFileBridge {
                     importedImages.append(image)
                 } else {
                     let destInbox = uniqueDestination(in: inboxDir, filename: sourceURL.lastPathComponent)
-                    try? FileManager.default.copyItem(at: sourceURL, to: destInbox)
+                    guard (try? FileManager.default.copyItem(at: sourceURL, to: destInbox)) != nil else { continue }
                     DispatchQueue.main.async {
                         _ = UIApplication.shared.delegate?.application?(
                             UIApplication.shared,
@@ -59,24 +64,28 @@ final class ProFileBridge {
             }
         }
 
-        if let firstImage = importedImages.first {
+        if !importedImages.isEmpty {
+            // Setting `.image` afterwards would replace the whole list with a single picture
             UIPasteboard.general.images = importedImages
-            UIPasteboard.general.image = firstImage
             Toast.showHint(title: "已复制 \(importedImages.count) 张图片到剪贴板，可按 ⌘V 粘贴")
         } else if !importedFileURLs.isEmpty {
             Toast.showHint(title: "已导入 \(importedFileURLs.count) 个文件到沙盒 MacDrop/Inbox")
+        } else {
+            Toast.showHint(title: "文件导入失败")
         }
     }
 
     private func uniqueDestination(in directory: URL, filename: String) -> URL {
         let base = directory.appendingPathComponent(filename)
-        if !FileManager.default.fileExists(atPath: base.path) {
-            return base
-        }
         let stem = base.deletingPathExtension().lastPathComponent
         let ext = base.pathExtension
-        let stamp = Int(Date().timeIntervalSince1970)
-        let newName = ext.isEmpty ? "\(stem)_\(stamp)" : "\(stem)_\(stamp).\(ext)"
-        return directory.appendingPathComponent(newName)
+        var candidate = base
+        var index = 2
+        while FileManager.default.fileExists(atPath: candidate.path) {
+            let newName = ext.isEmpty ? "\(stem)_\(index)" : "\(stem)_\(index).\(ext)"
+            candidate = directory.appendingPathComponent(newName)
+            index += 1
+        }
+        return candidate
     }
 }
