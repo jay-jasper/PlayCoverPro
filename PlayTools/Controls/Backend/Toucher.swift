@@ -26,9 +26,12 @@ class Toucher {
             if tid != nil {
                 return
             }
+            guard let win = screen.keyWindow else {
+                return
+            }
             tid = -1
-            keyWindow = screen.keyWindow
-            keyView = keyWindow!.hitTest(point, with: nil)
+            keyWindow = win
+            keyView = win.hitTest(point, with: nil)
         } else if tid == nil {
             return
         }
