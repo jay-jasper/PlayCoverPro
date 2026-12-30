@@ -36,7 +36,7 @@ final class ProFloatingToolbar: NSObject {
         nc.addObserver(forName: UIWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] _ in
             self?.attachIfNeeded()
         }
-        nc.addObserver(forName: NSNotification.Name("NSWindowDidResizeNotification"), object: nil, queue: .main) { [weak self] _ in
+        nc.addObserver(forName: NSNotification.Name("NSWindowDidEndLiveResizeNotification"), object: nil, queue: .main) { [weak self] _ in
             self?.clampVerticalPosition()
         }
         nc.addObserver(forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -176,13 +176,17 @@ final class ProFloatingToolbar: NSObject {
     }
 
     private func clampVerticalPosition() {
-        guard let window = PlayScreen.shared.keyWindow, let topC = topConstraint else { return }
+        guard let window = PlayScreen.shared.keyWindow, let topC = topConstraint, let view = containerView else { return }
         let toolbarHeight: CGFloat = isExpanded ? 258 : 42
         let maxTop = max(48, window.bounds.height - toolbarHeight - 24)
         let clamped = max(48, min(maxTop, yOffset))
-        yOffset = clamped
-        topC.constant = clamped
-        window.bringSubviewToFront(containerView!)
+        if abs(yOffset - clamped) > 0.5 || abs(topC.constant - clamped) > 0.5 {
+            yOffset = clamped
+            topC.constant = clamped
+        }
+        if window.subviews.last !== view {
+            window.bringSubviewToFront(view)
+        }
     }
 
     @objc private func handleToggleTap() {

@@ -29,6 +29,8 @@ private struct AKSavedWindowFrame: Codable {
 
 class AKPlugin: NSObject, Plugin {
     private var didRestoreInitialFrame = false
+    private var saveFrameWorkItem: DispatchWorkItem?
+    private let saveFrameQueue = DispatchQueue(label: "io.playcover.pro.saveframe", qos: .utility)
 
     required override init() {
         super.init()
@@ -49,15 +51,28 @@ class AKPlugin: NSObject, Plugin {
                 }
         }
 
-        // Persist window size & position whenever the user finishes resizing, moving, or closing
-        for name in [NSWindow.didEndLiveResizeNotification, NSWindow.didMoveNotification, NSWindow.willCloseNotification] {
-            NotificationCenter.default.addObserver(
-                forName: name,
-                object: nil,
-                queue: .main) { [weak self] notif in
-                    guard let self, let win = notif.object as? NSWindow else { return }
-                    self.saveWindowFrame(win)
-            }
+        // Save frame ONLY when resize ends or window closes, and debounced on move (ZERO main-thread disk I/O during live drag!)
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didEndLiveResizeNotification,
+            object: nil,
+            queue: .main) { [weak self] notif in
+                guard let self, let win = notif.object as? NSWindow else { return }
+                self.scheduleSaveWindowFrame(win, immediate: true)
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.willCloseNotification,
+            object: nil,
+            queue: .main) { [weak self] notif in
+                guard let self, let win = notif.object as? NSWindow else { return }
+                self.scheduleSaveWindowFrame(win, immediate: true)
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: nil,
+            queue: .main) { [weak self] notif in
+                guard let self, let win = notif.object as? NSWindow else { return }
+                guard !win.inLiveResize else { return }
+                self.scheduleSaveWindowFrame(win, immediate: false)
         }
 
         // Secondary pass after Catalyst/Unity finishes initial layout so first-launch window stays windowed & sized cleanly
@@ -71,10 +86,18 @@ class AKPlugin: NSObject, Plugin {
     }
 
     private func configureDesktopWindow(_ win: NSWindow) {
-        win.styleMask.insert([.resizable])
-        win.minSize = NSSize(width: 360, height: 360)
-        win.maxSize = NSSize(width: 10000, height: 10000)
-        win.resizeIncrements = NSSize(width: 1, height: 1)
+        if !win.styleMask.contains(.resizable) {
+            win.styleMask.insert([.resizable])
+        }
+        if win.minSize != NSSize(width: 360, height: 360) {
+            win.minSize = NSSize(width: 360, height: 360)
+        }
+        if win.maxSize != NSSize(width: 10000, height: 10000) {
+            win.maxSize = NSSize(width: 10000, height: 10000)
+        }
+        if win.resizeIncrements != NSSize(width: 1, height: 1) {
+            win.resizeIncrements = NSSize(width: 1, height: 1)
+        }
         win.collectionBehavior = [.fullScreenPrimary, .managed, .participatesInCycle]
         win.isMovable = true
         win.isMovableByWindowBackground = true
@@ -101,7 +124,7 @@ class AKPlugin: NSObject, Plugin {
         return dir.appendingPathComponent("\(bundleIdentifier).json")
     }
 
-    private func saveWindowFrame(_ win: NSWindow) {
+    private func scheduleSaveWindowFrame(_ win: NSWindow, immediate: Bool) {
         guard !win.styleMask.contains(.fullScreen),
               win.frame.width >= 320,
               win.frame.height >= 320 else { return }
@@ -111,9 +134,23 @@ class AKPlugin: NSObject, Plugin {
             width: Double(win.frame.width),
             height: Double(win.frame.height)
         )
-        if let data = try? JSONEncoder().encode(payload) {
-            try? data.write(to: Self.savedFrameURL, options: .atomic)
+        let targetURL = Self.savedFrameURL
+        saveFrameWorkItem?.cancel()
+        let work = DispatchWorkItem {
+            if let data = try? JSONEncoder().encode(payload) {
+                try? data.write(to: targetURL, options: .atomic)
+            }
         }
+        saveFrameWorkItem = work
+        if immediate {
+            saveFrameQueue.async(execute: work)
+        } else {
+            saveFrameQueue.asyncAfter(deadline: .now() + 0.6, execute: work)
+        }
+    }
+
+    private func saveWindowFrame(_ win: NSWindow) {
+        scheduleSaveWindowFrame(win, immediate: true)
     }
 
     private func restoreSavedOrDefaultFrame(for win: NSWindow) {
