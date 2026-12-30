@@ -11,6 +11,8 @@ struct ProAppLibraryView: View {
     @EnvironmentObject var appsVM: AppsVM
     @EnvironmentObject var installVM: InstallVM
     @EnvironmentObject var downloadVM: DownloadVM
+    @ObservedObject var watchService = ProWatchFolderService.shared
+    @ObservedObject var metadataStore = ProAppMetadataStore.shared
 
     @State private var searchText = ""
     @State private var isGrid = true
@@ -22,9 +24,14 @@ struct ProAppLibraryView: View {
 
     private var displayedApps: [PlayApp] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !q.isEmpty else { return appsVM.apps }
-        return appsVM.apps.filter {
+        let base = q.isEmpty ? appsVM.apps : appsVM.apps.filter {
             $0.name.lowercased().contains(q) || $0.info.bundleIdentifier.lowercased().contains(q)
+        }
+        return base.sorted { a, b in
+            let pinA = metadataStore.isPinned(a.info.bundleIdentifier)
+            let pinB = metadataStore.isPinned(b.info.bundleIdentifier)
+            if pinA != pinB { return pinA }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
         }
     }
 
@@ -133,6 +140,21 @@ struct ProAppLibraryView: View {
 
     @ViewBuilder
     private var bannerView: some View {
+        if let pending = watchService.pendingIPAs.first {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.down.doc.fill").foregroundColor(.green)
+                Text("监听目录发现新 IPA：\(pending.fileName) (\(ByteCountFormatter.string(fromByteCount: pending.sizeBytes, countStyle: .file)))")
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                Spacer()
+                Button("立即安装") { watchService.installDetected(pending) }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                Button("忽略") { watchService.dismissDetected(pending) }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+            }
+            .proGlassCard(cornerRadius: 12, padding: 10)
+        }
+
         if let banner = statusBanner {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles").foregroundColor(.accentColor)
@@ -186,6 +208,8 @@ struct ProAppLibraryView: View {
                         ProAppGridCard(
                             app: app,
                             isSelected: selectedApp?.info.bundleIdentifier == app.info.bundleIdentifier,
+                            isPinned: metadataStore.isPinned(app.info.bundleIdentifier),
+                            onTogglePin: { metadataStore.togglePin(app.info.bundleIdentifier) },
                             onSelect: { selectedApp = app },
                             onLaunch: { Task { await app.launch() } },
                             onSettings: {
@@ -293,6 +317,8 @@ struct ProAppLibraryView: View {
 private struct ProAppGridCard: View {
     let app: PlayApp
     let isSelected: Bool
+    let isPinned: Bool
+    let onTogglePin: () -> Void
     let onSelect: () -> Void
     let onLaunch: () -> Void
     let onSettings: () -> Void
@@ -316,7 +342,14 @@ private struct ProAppGridCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 17, style: .continuous))
                     .shadow(color: .black.opacity(0.22), radius: 8, x: 0, y: 4)
 
-                if isClone {
+                if isPinned {
+                    Image(systemName: "star.fill")
+                        .font(.caption)
+                        .foregroundColor(.yellow)
+                        .padding(4)
+                        .background(Circle().fill(.ultraThinMaterial))
+                        .offset(x: 8, y: -6)
+                } else if isClone {
                     ProGlassPill(text: "多开", color: .purple)
                         .offset(x: 8, y: -4)
                 }
@@ -346,6 +379,7 @@ private struct ProAppGridCard: View {
         .onTapGesture(count: 1) { onSelect() }
         .contextMenu {
             Button("启动应用", action: onLaunch)
+            Button(isPinned ? "取消星标置顶" : "星标置顶", action: onTogglePin)
             Button("应用设置", action: onSettings)
             Button("键位映射", action: onKeymap)
             Divider()

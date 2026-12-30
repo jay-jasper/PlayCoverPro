@@ -27,6 +27,7 @@ public struct ProRuntimeInputPreset: Codable, Equatable, Sendable {
     public var fixMacShortcuts: Bool = true
     public var fileBridgeEnabled: Bool = true
     public var macrosEnabled: Bool = true
+    public var floatingToolbarEnabled: Bool = true
 
     public init(
         safeMode: Bool = false,
@@ -39,7 +40,8 @@ public struct ProRuntimeInputPreset: Codable, Equatable, Sendable {
         cmdWHidesWindow: Bool = true,
         fixMacShortcuts: Bool = true,
         fileBridgeEnabled: Bool = true,
-        macrosEnabled: Bool = true
+        macrosEnabled: Bool = true,
+        floatingToolbarEnabled: Bool = true
     ) {
         self.safeMode = safeMode
         self.scrollMode = scrollMode
@@ -52,6 +54,7 @@ public struct ProRuntimeInputPreset: Codable, Equatable, Sendable {
         self.fixMacShortcuts = fixMacShortcuts
         self.fileBridgeEnabled = fileBridgeEnabled
         self.macrosEnabled = macrosEnabled
+        self.floatingToolbarEnabled = floatingToolbarEnabled
     }
 }
 

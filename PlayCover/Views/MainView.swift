@@ -29,6 +29,7 @@ struct MainView: View {
     @State private var viewWidth: CGFloat = 1000
     @State private var showSourceFolders = true
     @State private var sidebarCollapsed = false
+    @State private var showQuickSearch = false
     @State private var selectedBackgroundColor: Color = Color.accentColor
     @State private var selectedTextColor: Color = Color.white
 
@@ -67,12 +68,30 @@ struct MainView: View {
                         .padding(.leading, 80)
                         .padding(.top, 4)
                     }
+
+                    // Hidden Cmd+K trigger + Quick Search Palette overlay
+                    Button("") {
+                        withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                            showQuickSearch.toggle()
+                        }
+                    }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .opacity(0)
+                    .frame(width: 0, height: 0)
+
+                    if showQuickSearch {
+                        ProQuickSearchPalette(isPresented: $showQuickSearch)
+                            .environmentObject(apps)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                            .zIndex(100)
+                    }
                 }
                 .ignoresSafeArea(.all, edges: .top)
             }
             .onAppear {
                 self.selectedView = URLObserved.type == .source ? 2 : 101
                 ProMenuBarController.shared.start()
+                ProWatchFolderService.shared.startIfEnabled()
                 configureMainWindowChrome()
             }
             .toastOverlay {
@@ -291,6 +310,29 @@ struct MainView: View {
 
             // Bottom Quick Dock
             VStack(spacing: 8) {
+                Button {
+                    withAnimation(.spring(response: 0.22, dampingFraction: 0.86)) {
+                        showQuickSearch = true
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption2)
+                            .foregroundColor(.accentColor)
+                        Text("全局快搜应用")
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("⌘K")
+                            .font(.system(size: 10, weight: .bold, design: .monospaced))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.05)))
+                }
+                .buttonStyle(.plain)
+
                 HStack(spacing: 6) {
                     Image(systemName: "command")
                         .font(.caption2)

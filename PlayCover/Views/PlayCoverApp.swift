@@ -43,7 +43,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        return true
+        return !(UserDefaults.standard.object(forKey: "ProMetadata.keepRunningInMenuBar") as? Bool ?? true)
     }
 
     @objc func powerStateChanged(_ notification: Notification) {

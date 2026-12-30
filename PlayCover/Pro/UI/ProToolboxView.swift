@@ -10,12 +10,16 @@ private enum ProToolboxTab: String, CaseIterable {
     case clones = "多开隔离"
     case presets = "预设与 Mac 交互"
     case macros = "快捷键与连点宏"
+    case storageAndSystem = "存档与系统"
 }
 
 struct ProToolboxView: View {
     @EnvironmentObject var apps: AppsVM
     @ObservedObject var cloneEngine = ProCloneEngine.shared
     @ObservedObject var presetEngine = ProPresetEngine.shared
+    @ObservedObject var containerManager = ProContainerManager.shared
+    @ObservedObject var watchService = ProWatchFolderService.shared
+    @ObservedObject var metadataStore = ProAppMetadataStore.shared
 
     @State private var selectedAppID: String? = nil
     @State private var activeTab: ProToolboxTab = .presets
@@ -186,6 +190,8 @@ struct ProToolboxView: View {
                                     presetsSection(for: app)
                                 case .macros:
                                     macrosSection(for: app)
+                                case .storageAndSystem:
+                                    storageAndSystemSection(for: app)
                                 }
                             }
                             .padding(.bottom, 20)
@@ -352,6 +358,7 @@ struct ProToolboxView: View {
                 Toggle("⌘W 隐藏窗口", isOn: $currentPreset.input.cmdWHidesWindow)
                 Toggle("修复 ⌘C/V 截图直贴", isOn: $currentPreset.input.fixMacShortcuts)
                 Toggle("拖拽文件/图片互通", isOn: $currentPreset.input.fileBridgeEnabled)
+                Toggle("贴边极简悬浮工具栏", isOn: $currentPreset.input.floatingToolbarEnabled)
                 Toggle("默认窗口置顶", isOn: $currentPreset.floatingWindow)
                 Toggle("安全模式（关闭 Pro Hook）", isOn: $currentPreset.input.safeMode)
             }
@@ -425,6 +432,102 @@ struct ProToolboxView: View {
                     .proGlassCard(cornerRadius: 12, padding: 10)
                 }
             }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+    }
+
+    // MARK: - Tab 4: Container Backup/Restore, Disk Slimming & System Automation
+    @ViewBuilder
+    private func storageAndSystemSection(for app: PlayApp) -> some View {
+        let stats = containerManager.statsByBundleID[app.info.bundleIdentifier]
+
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("沙盒数据存档与磁盘瘦身").font(.headline)
+                    if let stats {
+                        Text("当前容器占用：\(stats.formattedTotal)（可清理缓存：\(stats.formattedCache)）")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    } else {
+                        Text("点击「扫描占用」查看各应用容器与缓存大小")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+                Spacer()
+                Button(containerManager.isScanning ? "扫描中..." : "扫描全库占用") {
+                    let ids = apps.apps.map { $0.info.bundleIdentifier }
+                    Task { await containerManager.scanDiskUsage(for: ids) }
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                .disabled(containerManager.isScanning)
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    containerManager.backupContainerWithPanel(bundleID: app.info.bundleIdentifier, appName: app.name)
+                } label: {
+                    Label("备份沙盒数据 (.zip)", systemImage: "archivebox.fill")
+                }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                .disabled(containerManager.isBusy)
+
+                Button {
+                    containerManager.restoreContainerWithPanel(bundleID: app.info.bundleIdentifier, appName: app.name)
+                } label: {
+                    Label("从存档恢复数据", systemImage: "arrow.counterclockwise")
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                .disabled(containerManager.isBusy)
+
+                Button {
+                    let ids = apps.apps.map { $0.info.bundleIdentifier }
+                    Task { _ = await containerManager.slimAllCaches(for: ids) }
+                } label: {
+                    Label("一键全库清缓存瘦身", systemImage: "sparkles")
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                .disabled(containerManager.isBusy)
+            }
+
+            if let msg = containerManager.statusMessage {
+                Text(msg).font(.caption).foregroundColor(.accentColor)
+            }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text("下载目录自动监听安装（Watch Folder）").font(.headline)
+            HStack {
+                Toggle("启用目录监听（发现新 .ipa 自动提醒）", isOn: $watchService.isEnabled)
+                Spacer()
+                Toggle("发现后静默自动安装", isOn: $watchService.autoInstall)
+            }
+            .font(.caption)
+
+            HStack {
+                Text("监听目录：\(watchService.watchedDirectoryPath)")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
+                Spacer()
+                Button("更改目录") { watchService.chooseWatchDirectory() }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+            }
+        }
+        .proGlassCard(cornerRadius: 16, padding: 14)
+
+        VStack(alignment: .leading, spacing: 12) {
+            Text("菜单栏常驻与开机自启").font(.headline)
+            HStack(spacing: 24) {
+                Toggle("关闭主窗口时保持菜单栏托盘常驻", isOn: $metadataStore.keepRunningInMenuBar)
+                Toggle("开机自动启动 PlayCover Pro", isOn: Binding(
+                    get: { metadataStore.launchAtLogin },
+                    set: { metadataStore.setLaunchAtLogin($0) }
+                ))
+            }
+            .font(.caption)
         }
         .proGlassCard(cornerRadius: 16, padding: 14)
     }

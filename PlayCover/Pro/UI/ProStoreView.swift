@@ -13,6 +13,7 @@ struct ProStoreView: View {
 
     @State private var searchText = ""
     @State private var selectedCategory: String = "全部"
+    @State private var selectedSourceFilter: String = "全部源"
     @State private var showAddRepoSheet = false
     @State private var newRepoName = ""
     @State private var newRepoURL = ""
@@ -25,15 +26,21 @@ struct ProStoreView: View {
         return ["全部"] + cats.sorted()
     }
 
+    private var availableSourceNames: [String] {
+        let names = Set(sourceEngine.aggregatedApps.flatMap { $0.variants.map(\.sourceName) })
+        return ["全部源"] + names.sorted()
+    }
+
     var filteredApps: [ProAggregatedApp] {
         let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return sourceEngine.aggregatedApps.filter { app in
             let matchesCat = (selectedCategory == "全部") || (app.category == selectedCategory)
+            let matchesSrc = (selectedSourceFilter == "全部源") || app.variants.contains(where: { $0.sourceName == selectedSourceFilter })
             let matchesQuery = q.isEmpty
                 || app.name.lowercased().contains(q)
                 || app.bundleID.lowercased().contains(q)
                 || (app.category?.lowercased().contains(q) ?? false)
-            return matchesCat && matchesQuery
+            return matchesCat && matchesSrc && matchesQuery
         }
     }
 
@@ -129,6 +136,37 @@ struct ProStoreView: View {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
                     )
+
+                    if availableSourceNames.count > 1 {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(availableSourceNames, id: \.self) { src in
+                                    Button {
+                                        selectedSourceFilter = src
+                                    } label: {
+                                        Text(src)
+                                            .font(.caption.weight(.medium))
+                                            .padding(.horizontal, 11)
+                                            .padding(.vertical, 5)
+                                            .background(
+                                                Capsule(style: .continuous)
+                                                    .fill(selectedSourceFilter == src
+                                                        ? Color.purple.opacity(0.24)
+                                                        : Color.primary.opacity(0.06))
+                                            )
+                                            .overlay(
+                                                Capsule(style: .continuous)
+                                                    .strokeBorder(
+                                                        selectedSourceFilter == src ? Color.purple.opacity(0.55) : Color.white.opacity(0.16),
+                                                        lineWidth: 0.8
+                                                    )
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
 
                     if availableCategories.count > 1 {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -462,6 +500,8 @@ private struct ProSourceManagerSheet: View {
     @Binding var newRepoName: String
     @Binding var newRepoURL: String
     @Binding var isPresented: Bool
+    @State private var bulkURLsText = ""
+    @State private var showBulkImport = false
 
     var body: some View {
         ProGlassCanvas {
@@ -470,9 +510,13 @@ private struct ProSourceManagerSheet: View {
                     ProGlassHeader(
                         icon: "globe.badge.chevron.backward",
                         title: "多源订阅管理",
-                        subtitle: "支持 PlayCover / AltStore JSON 源与外置热重载 HTML/JS 规则"
+                        subtitle: "支持 PlayCover / AltStore JSON 源、批量导入与外置热重载规则"
                     )
                     Spacer()
+                    Button(showBulkImport ? "收起批量" : "批量导入") {
+                        withAnimation(.spring(response: 0.22)) { showBulkImport.toggle() }
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     Button("补齐推荐源") {
                         sourceEngine.restoreDefaultRepos()
                     }
@@ -483,6 +527,34 @@ private struct ProSourceManagerSheet: View {
                     .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     Button("完成") { isPresented = false }
                         .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                }
+
+                if showBulkImport {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("每行粘贴一个 JSON 源地址（支持一次导入多个源）：")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        TextEditor(text: $bulkURLsText)
+                            .font(.system(.caption, design: .monospaced))
+                            .frame(height: 82)
+                            .cornerRadius(8)
+                        HStack {
+                            Spacer()
+                            Button("全部添加并刷新") {
+                                let lines = bulkURLsText.components(separatedBy: .newlines)
+                                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                    .filter { $0.hasPrefix("http://") || $0.hasPrefix("https://") }
+                                for line in lines {
+                                    let host = URL(string: line)?.host ?? line
+                                    sourceEngine.addCustomRepo(name: host, url: line)
+                                }
+                                bulkURLsText = ""
+                                showBulkImport = false
+                            }
+                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                        }
+                    }
+                    .proGlassCard(cornerRadius: 14, padding: 12)
                 }
 
                 HStack(spacing: 8) {
