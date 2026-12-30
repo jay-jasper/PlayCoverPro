@@ -182,9 +182,9 @@ extension PlayApp {
                             } else {
                                 self.enableTimeOut()
                             }
-                            sleep(1)
+                            try? await Task.sleep(nanoseconds: 1_000_000_000)
                         }
-                        sleep(1)
+                        try? await Task.sleep(nanoseconds: 1_000_000_000)
                     }
                     // Things that are run after the app is closed
                     self.lockKeyCover()

@@ -706,32 +706,49 @@ final class ProSourceEngine: ObservableObject {
 
     private func enrichMissingMetadata() async {
         let region = selectedRegion
-        for idx in aggregatedApps.indices.prefix(60) {
-            if aggregatedApps[idx].iconURL != nil && aggregatedApps[idx].category != nil {
-                continue
-            }
-            let bid = aggregatedApps[idx].bundleID
-            guard !bid.hasPrefix("rule."), !bid.hasPrefix("unknown.") else { continue }
+        let snapshot = Array(aggregatedApps.enumerated().prefix(60)).filter { _, app in
+            (app.iconURL == nil || app.category == nil)
+                && !app.bundleID.hasPrefix("rule.")
+                && !app.bundleID.hasPrefix("unknown.")
+        }
+        guard !snapshot.isEmpty else { return }
 
-            var meta: ProITunesMetadata?
-            if let lookupURL = aggregatedApps[idx].variants.compactMap(\.itunesLookupURL).first {
-                meta = await ProAppStoreMetadataEnricher.shared.lookup(itunesLookupURL: lookupURL)
+        var fetched: [Int: ProITunesMetadata] = [:]
+        await withTaskGroup(of: (Int, ProITunesMetadata?).self) { group in
+            for (idx, app) in snapshot {
+                let lookupURL = app.variants.compactMap(\.itunesLookupURL).first
+                let bid = app.bundleID
+                group.addTask {
+                    var meta: ProITunesMetadata?
+                    if let lookupURL {
+                        meta = await ProAppStoreMetadataEnricher.shared.lookup(itunesLookupURL: lookupURL)
+                    }
+                    if meta == nil {
+                        meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region)
+                    }
+                    return (idx, meta)
+                }
             }
-            if meta == nil {
-                meta = await ProAppStoreMetadataEnricher.shared.lookup(bundleID: bid, region: region)
-            }
-            if let meta {
-                if aggregatedApps[idx].iconURL == nil, let icon = meta.artworkUrl512 ?? meta.artworkUrl100 {
-                    aggregatedApps[idx].iconURL = URL(string: icon)
-                }
-                if aggregatedApps[idx].category == nil {
-                    aggregatedApps[idx].category = meta.primaryGenreName
-                }
-                if aggregatedApps[idx].releaseNotes == nil {
-                    aggregatedApps[idx].releaseNotes = meta.releaseNotes
-                }
+            for await (idx, meta) in group {
+                if let meta { fetched[idx] = meta }
             }
         }
+
+        guard !fetched.isEmpty else { return }
+        var updated = aggregatedApps
+        for (idx, meta) in fetched where idx < updated.count {
+            if updated[idx].iconURL == nil, let icon = meta.artworkUrl512 ?? meta.artworkUrl100 {
+                updated[idx].iconURL = URL(string: icon)
+            }
+            if updated[idx].category == nil {
+                updated[idx].category = meta.primaryGenreName
+            }
+            if updated[idx].releaseNotes == nil {
+                updated[idx].releaseNotes = meta.releaseNotes
+            }
+        }
+        // Single atomic @Published update instead of 60 individual re-renders
+        aggregatedApps = updated
     }
 
     nonisolated static func aggregate(items: [ProStoreAppItem]) -> [ProAggregatedApp] {

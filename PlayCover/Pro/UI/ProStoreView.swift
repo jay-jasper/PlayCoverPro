@@ -315,8 +315,16 @@ struct ProStoreView: View {
                                 .padding(.horizontal, 4)
 
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 285), spacing: 14)], spacing: 14) {
+                                    let installedVersions = Dictionary(
+                                        AppsVM.shared.apps.map { ($0.info.bundleIdentifier, $0.info.bundleVersion) },
+                                        uniquingKeysWith: { first, _ in first }
+                                    )
                                     ForEach(filteredApps) { app in
-                                        ProStoreAppCard(app: app) { item in
+                                        ProStoreAppCard(
+                                            app: app,
+                                            installedVersion: installedVersions[app.bundleID],
+                                            activeTask: downloadEngine.activeTask(for: app.bundleID)
+                                        ) { item in
                                             downloadEngine.enqueue(item, autoInstall: true)
                                         } onDetails: {
                                             selectedApp = app
@@ -438,18 +446,10 @@ struct ProStoreView: View {
 
 private struct ProStoreAppCard: View {
     let app: ProAggregatedApp
+    let installedVersion: String?
+    let activeTask: ProDownloadTaskItem?
     let onInstall: (ProStoreAppItem) -> Void
     let onDetails: () -> Void
-    @ObservedObject private var downloadEngine = ProDownloadEngine.shared
-    @ObservedObject private var appsVM = AppsVM.shared
-
-    private var installedApp: PlayApp? {
-        appsVM.apps.first { $0.info.bundleIdentifier == app.bundleID }
-    }
-
-    private var activeTask: ProDownloadTaskItem? {
-        downloadEngine.activeTask(for: app.bundleID)
-    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -522,8 +522,8 @@ private struct ProStoreAppCard: View {
     }
 
     private var installButtonTitle: String {
-        if let installed = installedApp {
-            if ProSemVer.isVersion(app.latestVersion, newerThan: installed.info.bundleVersion) {
+        if let installedVersion {
+            if ProSemVer.isVersion(app.latestVersion, newerThan: installedVersion) {
                 return "更新"
             }
             return "重装"
