@@ -85,20 +85,6 @@ struct ProStoreView: View {
                         .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
 
                         Button {
-                            importLocalIPA()
-                        } label: {
-                            Label("导入本地 IPA", systemImage: "square.and.arrow.down")
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                        Button {
-                            showAddRepoSheet = true
-                        } label: {
-                            Label("管理源", systemImage: "plus.circle")
-                        }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                        Button {
                             sourceEngine.reloadRulesFromDisk()
                             Task { await sourceEngine.refreshAllSources() }
                         } label: {
@@ -108,37 +94,53 @@ struct ProStoreView: View {
                         .disabled(sourceEngine.isLoading)
                     }
 
-                    // Floating Glass Search Bar
+                    // Row 2: Floating Glass Search Bar + Secondary Actions
                     HStack(spacing: 10) {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundColor(.secondary)
-                        TextField("搜索多源应用，或按回车检索 App Store 多区元数据...", text: $searchText)
-                            .textFieldStyle(.plain)
-                            .font(.subheadline)
-                            .onSubmit {
-                                Task { await sourceEngine.searchAppStoreCatalog(query: searchText) }
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundColor(.secondary)
+                            TextField("搜索多源应用，或按回车检索 App Store 多区元数据...", text: $searchText)
+                                .textFieldStyle(.plain)
+                                .font(.subheadline)
+                                .onSubmit {
+                                    Task { await sourceEngine.searchAppStoreCatalog(query: searchText) }
+                                }
+                            if !searchText.isEmpty {
+                                Button {
+                                    searchText = ""
+                                    sourceEngine.appStoreSearchResults = []
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .foregroundColor(.secondary)
+                                }
+                                .buttonStyle(.plain)
                             }
-                        if !searchText.isEmpty {
-                            Button {
-                                searchText = ""
-                                sourceEngine.appStoreSearchResults = []
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(.secondary)
-                            }
-                            .buttonStyle(.plain)
                         }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(.thinMaterial)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
+                        )
+
+                        Button {
+                            importLocalIPA()
+                        } label: {
+                            Label("导入 IPA", systemImage: "square.and.arrow.down")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                        Button {
+                            showAddRepoSheet = true
+                        } label: {
+                            Label("管理源", systemImage: "plus.circle")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(.thinMaterial)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.24), lineWidth: 0.9)
-                    )
 
                     HStack(spacing: 8) {
                         Image(systemName: "link")
@@ -634,23 +636,28 @@ private struct ProSourceManagerSheet: View {
     var body: some View {
         ProGlassCanvas {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    ProGlassHeader(
-                        icon: "globe.badge.chevron.backward",
-                        title: "多源订阅管理",
-                        subtitle: "统一管理 JSON 源、原生源与规则源，支持导入导出和健康状态"
-                    )
-                    Spacer()
-                    Button(showBulkImport ? "收起批量" : "批量导入") {
-                        withAnimation(.spring(response: 0.22)) { showBulkImport.toggle() }
+                VStack(spacing: 10) {
+                    HStack {
+                        ProGlassHeader(
+                            icon: "globe.badge.chevron.backward",
+                            title: "多源订阅管理",
+                            subtitle: "统一管理 JSON 源、原生源与规则源，支持导入导出和健康状态"
+                        )
+                        Spacer(minLength: 12)
+                        Button("完成") { isPresented = false }
+                            .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                     }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("补齐推荐源") {
-                        sourceEngine.restoreDefaultRepos()
+                    HStack(spacing: 8) {
+                        Button(showBulkImport ? "收起批量" : "批量导入") {
+                            withAnimation(.spring(response: 0.22)) { showBulkImport.toggle() }
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        Button("补齐推荐源") {
+                            sourceEngine.restoreDefaultRepos()
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        Spacer()
                     }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    Button("完成") { isPresented = false }
-                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
 
                 HStack(spacing: 8) {

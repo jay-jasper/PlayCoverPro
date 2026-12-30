@@ -42,7 +42,41 @@ struct ProNativeSourceView: View {
                             Color(red: 0.42, green: 0.38, blue: 0.98)
                         ]
                     )
-                    Spacer()
+                    Spacer(minLength: 12)
+
+                    Button {
+                        showAddSourceSheet = true
+                    } label: {
+                        Label("添加源", systemImage: "plus")
+                    }
+                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                    Button {
+                        storeVM.resolveSources()
+                    } label: {
+                        Label("刷新", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                }
+
+                // Row 2: Search Bar + Sort + Grid/List
+                HStack(spacing: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass").foregroundColor(.secondary)
+                        TextField("在「\(title)」中搜索应用或 Bundle ID...", text: $searchText)
+                            .textFieldStyle(.plain)
+                            .font(.subheadline)
+                        if !searchText.isEmpty {
+                            Button { searchText = "" } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
 
                     Button {
                         sortAscending.toggle()
@@ -77,39 +111,7 @@ struct ProNativeSourceView: View {
                     .padding(3)
                     .background(Capsule(style: .continuous).fill(.thinMaterial))
                     .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
-
-                    Button {
-                        showAddSourceSheet = true
-                    } label: {
-                        Label("添加源", systemImage: "plus")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                    Button {
-                        storeVM.resolveSources()
-                    } label: {
-                        Label("刷新", systemImage: "arrow.clockwise")
-                    }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
-
-                // Floating Glass Search Bar
-                HStack(spacing: 10) {
-                    Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                    TextField("在「\(title)」中搜索应用或 Bundle ID...", text: $searchText)
-                        .textFieldStyle(.plain)
-                        .font(.subheadline)
-                    if !searchText.isEmpty {
-                        Button { searchText = "" } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
             }
             .proGlassCard(cornerRadius: 18, padding: 16)
 

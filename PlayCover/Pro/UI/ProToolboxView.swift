@@ -116,10 +116,16 @@ struct ProToolboxView: View {
                                 .shadow(color: .black.opacity(0.2), radius: 6, y: 3)
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(app.name).font(.title3.weight(.bold))
-                                Text(app.info.bundleIdentifier).font(.caption).foregroundColor(.secondary)
+                                Text(app.name)
+                                    .font(.title3.weight(.bold))
+                                    .lineLimit(1)
+                                Text(app.info.bundleIdentifier)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
                             }
-                            Spacer()
+                            .layoutPriority(1)
+                            Spacer(minLength: 10)
 
                             Button {
                                 Task { await app.launch() }

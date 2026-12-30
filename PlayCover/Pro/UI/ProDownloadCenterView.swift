@@ -28,64 +28,70 @@ struct ProDownloadCenterView: View {
 
     var body: some View {
             VStack(spacing: 14) {
-                // Header Glass Card
-                HStack(spacing: 12) {
-                    ProGlassHeader(
-                        icon: "arrow.down.circle.fill",
-                        title: "高速下载中心",
-                        subtitle: "最多 \(ProDownloadEngine.maxConcurrentDownloads) 路并发 · 断点续传 · 自动解包安装",
-                        gradient: [
-                            Color(red: 0.10, green: 0.72, blue: 0.92),
-                            Color(red: 0.28, green: 0.46, blue: 0.98)
-                        ]
-                    )
-                    Spacer()
-
-                    if activeCount > 0 {
-                        ProGlassPill(
-                            text: "\(ByteCountFormatter.string(fromByteCount: totalSpeed, countStyle: .file))/s",
-                            color: .cyan,
-                            icon: "speedometer"
+                // Header Glass Card (2-row layout prevents title wrapping at any width)
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        ProGlassHeader(
+                            icon: "arrow.down.circle.fill",
+                            title: "高速下载中心",
+                            subtitle: "最多 \(ProDownloadEngine.maxConcurrentDownloads) 路并发 · 断点续传 · 自动解包安装",
+                            gradient: [
+                                Color(red: 0.10, green: 0.72, blue: 0.92),
+                                Color(red: 0.28, green: 0.46, blue: 0.98)
+                            ]
                         )
+                        Spacer(minLength: 12)
+
+                        if activeCount > 0 {
+                            ProGlassPill(
+                                text: "\(ByteCountFormatter.string(fromByteCount: totalSpeed, countStyle: .file))/s",
+                                color: .cyan,
+                                icon: "speedometer"
+                            )
+                        }
+
+                        Button {
+                            NSWorkspace.shared.open(ProPaths.downloadsDir)
+                        } label: {
+                            Label("打开目录", systemImage: "folder")
+                        }
+                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                     }
 
-                    Button {
-                        engine.pauseAll()
-                    } label: {
-                        Label("全部暂停", systemImage: "pause.fill")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    .disabled(activeCount == 0)
+                    HStack(spacing: 8) {
+                        Button {
+                            engine.pauseAll()
+                        } label: {
+                            Label("全部暂停", systemImage: "pause.fill")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        .disabled(activeCount == 0)
 
-                    Button {
-                        engine.resumeAll()
-                    } label: {
-                        Label("全部继续", systemImage: "play.fill")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    .disabled(pausedCount == 0 && failedCount == 0)
+                        Button {
+                            engine.resumeAll()
+                        } label: {
+                            Label("全部继续", systemImage: "play.fill")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        .disabled(pausedCount == 0 && failedCount == 0)
 
-                    Button {
-                        engine.retryFailed()
-                    } label: {
-                        Label("重试失败", systemImage: "arrow.clockwise")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-                    .disabled(failedCount == 0)
+                        Button {
+                            engine.retryFailed()
+                        } label: {
+                            Label("重试失败", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        .disabled(failedCount == 0)
 
-                    Button {
-                        engine.clearCompleted()
-                    } label: {
-                        Label("清理已完成", systemImage: "sparkles")
-                    }
-                    .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        Button {
+                            engine.clearCompleted()
+                        } label: {
+                            Label("清理已完成", systemImage: "sparkles")
+                        }
+                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
 
-                    Button {
-                        NSWorkspace.shared.open(ProPaths.downloadsDir)
-                    } label: {
-                        Label("打开目录", systemImage: "folder")
+                        Spacer()
                     }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
 

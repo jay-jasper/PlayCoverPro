@@ -73,7 +73,41 @@ struct ProAppLibraryView: View {
                         Color(red: 0.14, green: 0.76, blue: 0.80)
                     ]
                 )
-                Spacer()
+                Spacer(minLength: 12)
+
+                Button {
+                    appsVM.fetchApps()
+                } label: {
+                    Label("刷新", systemImage: "arrow.clockwise")
+                }
+                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+
+                Button {
+                    selectIPAFile()
+                } label: {
+                    Label("导入 IPA", systemImage: "plus")
+                }
+                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+            }
+
+            HStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("搜索已安装的 iOS 应用或 Bundle ID...", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .font(.subheadline)
+                    if !searchText.isEmpty {
+                        Button { searchText = "" } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
 
                 HStack(spacing: 3) {
                     Button {
@@ -101,39 +135,7 @@ struct ProAppLibraryView: View {
                 .padding(3)
                 .background(Capsule(style: .continuous).fill(.thinMaterial))
                 .overlay(Capsule(style: .continuous).strokeBorder(Color.white.opacity(0.2), lineWidth: 0.8))
-
-                Button {
-                    appsVM.fetchApps()
-                } label: {
-                    Label("刷新", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
-
-                Button {
-                    selectIPAFile()
-                } label: {
-                    Label("导入 IPA", systemImage: "plus")
-                }
-                .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
             }
-
-            HStack(spacing: 10) {
-                Image(systemName: "magnifyingglass")
-                    .foregroundColor(.secondary)
-                TextField("搜索已安装的 iOS 应用或 Bundle ID...", text: $searchText)
-                    .textFieldStyle(.plain)
-                    .font(.subheadline)
-                if !searchText.isEmpty {
-                    Button { searchText = "" } label: {
-                        Image(systemName: "xmark.circle.fill").foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.thinMaterial))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.white.opacity(0.22), lineWidth: 0.9))
         }
         .proGlassCard(cornerRadius: 18, padding: 16)
     }

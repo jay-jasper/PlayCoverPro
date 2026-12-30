@@ -12,39 +12,43 @@ struct ProUpdateCenterView: View {
 
     var body: some View {
             VStack(spacing: 14) {
-                // Header Glass Card
-                HStack(spacing: 12) {
-                    ProGlassHeader(
-                        icon: "arrow.triangle.2.circlepath.circle.fill",
-                        title: "应用更新中心",
-                        subtitle: subtitleText,
-                        gradient: [
-                            Color(red: 0.14, green: 0.78, blue: 0.56),
-                            Color(red: 0.14, green: 0.56, blue: 0.96)
-                        ]
-                    )
-                    Spacer()
+                // Header Glass Card (2-row layout)
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        ProGlassHeader(
+                            icon: "arrow.triangle.2.circlepath.circle.fill",
+                            title: "应用更新中心",
+                            subtitle: subtitleText,
+                            gradient: [
+                                Color(red: 0.14, green: 0.78, blue: 0.56),
+                                Color(red: 0.14, green: 0.56, blue: 0.96)
+                            ]
+                        )
+                        Spacer(minLength: 12)
 
-                    Toggle("同步升级多开副本", isOn: $syncClones)
-                        .toggleStyle(.checkbox)
-                        .font(.caption)
-
-                    if !updateCenter.availableUpdates.isEmpty {
-                        Button("全部升级") {
-                            for item in updateCenter.availableUpdates {
-                                updateCenter.startUpdate(item, syncClones: syncClones)
-                            }
+                        Button {
+                            Task { await updateCenter.checkForUpdates() }
+                        } label: {
+                            Label(updateCenter.isChecking ? "检查中..." : "检查更新", systemImage: "arrow.clockwise")
                         }
-                        .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
+                        .disabled(updateCenter.isChecking)
                     }
 
-                    Button {
-                        Task { await updateCenter.checkForUpdates() }
-                    } label: {
-                        Label(updateCenter.isChecking ? "检查中..." : "检查更新", systemImage: "arrow.clockwise")
+                    HStack(spacing: 12) {
+                        Toggle("同步升级多开副本", isOn: $syncClones)
+                            .toggleStyle(.checkbox)
+                            .font(.caption)
+                        Spacer()
+                        if !updateCenter.availableUpdates.isEmpty {
+                            Button("全部一键升级 (\(updateCenter.availableUpdates.count))") {
+                                for item in updateCenter.availableUpdates {
+                                    updateCenter.startUpdate(item, syncClones: syncClones)
+                                }
+                            }
+                            .buttonStyle(ProGlassSecondaryButtonStyle(compact: true))
+                        }
                     }
-                    .buttonStyle(ProGlassPrimaryButtonStyle(compact: true))
-                    .disabled(updateCenter.isChecking)
                 }
                 .proGlassCard(cornerRadius: 18, padding: 16)
 

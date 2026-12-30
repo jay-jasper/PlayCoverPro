@@ -221,7 +221,9 @@ struct ProGlassPill: View {
             }
             Text(text)
                 .font(.caption2.weight(.semibold))
+                .lineLimit(1)
         }
+        .fixedSize(horizontal: true, vertical: false)
         .foregroundColor(color)
         .padding(.horizontal, 8)
         .padding(.vertical, 3)
@@ -289,10 +291,15 @@ struct ProGlassHeader: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.title3.weight(.bold))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
                 Text(subtitle)
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
+            .layoutPriority(1)
         }
     }
 }
